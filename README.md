@@ -113,9 +113,11 @@ From the **Name** field (local time), with a format tag:
 - **Selection:** drag **inside** to move; red **handles** to resize; **Ctrl** constrains to a **square** (create or resize); yellow **center** crosshair.
 - **Show UTM zones:** optional map overlay of 6° zone boundaries + labels.
 
-## Basemap info panel
+## Right panel (top → bottom)
 
-Right-side **Basemap info** shows attribution/source notes and typical zoom / export-size hints for the selected basemap.
+1. **Basemap info** — basemap, Zoom Level, projection/CRS, UTM overlay, source notes  
+2. **Selection** — search, km label toggle, WGS84 corners / size / UTM zone  
+3. **Export settings** — Download DetailLevel, Max size, folder / name / format / filename + Download
 
 ## Known limits
 

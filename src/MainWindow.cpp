@@ -56,44 +56,52 @@ MainWindow::MainWindow(QWidget *parent)
     rightScroll->setWidget(right);
     auto *rightLayout = new QVBoxLayout(right);
 
-    auto *settingsBox = new QGroupBox(tr("Export settings"), right);
-    auto *form = new QFormLayout(settingsBox);
+    // 1) Basemap info — source, view zoom, projection, attribution
+    auto *basemapBox = new QGroupBox(tr("Basemap info"), right);
+    auto *basemapForm = new QFormLayout(basemapBox);
 
-    m_basemapCombo = new QComboBox(settingsBox);
+    m_basemapCombo = new QComboBox(basemapBox);
     m_basemapCombo->addItem(tr("OpenStreetMap"), QStringLiteral("osm"));
     m_basemapCombo->addItem(tr("Esri World Imagery"), QStringLiteral("esri"));
     m_basemapCombo->addItem(tr("Google Satellite (unofficial)"), QStringLiteral("google_sat"));
     m_basemapCombo->addItem(tr("Google Terrain (unofficial)"), QStringLiteral("google_terrain"));
-    form->addRow(tr("Basemap"), m_basemapCombo);
+    basemapForm->addRow(tr("Basemap"), m_basemapCombo);
 
-    m_projectionCombo = new QComboBox(settingsBox);
+    m_zoomCombo = new QComboBox(basemapBox);
+    m_zoomCombo->setToolTip(tr("Map view zoom only — does not change download detail."));
+    basemapForm->addRow(tr("Zoom Level"), m_zoomCombo);
+
+    m_projectionCombo = new QComboBox(basemapBox);
     m_projectionCombo->addItem(tr("Web Mercator (EPSG:3857)"),
                                static_cast<int>(MapWidget::ProjectionMode::WebMercator));
     m_projectionCombo->addItem(tr("UTM focus (grid; tiles stay Mercator)"),
                                static_cast<int>(MapWidget::ProjectionMode::UtmFocus));
     m_projectionCombo->setToolTip(
         tr("Basemap imagery is always Web Mercator. UTM focus highlights the active zone grid."));
-    form->addRow(tr("Map projection"), m_projectionCombo);
+    basemapForm->addRow(tr("Map projection"), m_projectionCombo);
 
-    m_projectionLabel = new QLabel(settingsBox);
+    m_projectionLabel = new QLabel(basemapBox);
     m_projectionLabel->setWordWrap(true);
     m_projectionLabel->setStyleSheet(QStringLiteral("QLabel { color: #444; font-size: 11px; }"));
-    form->addRow(tr("Active CRS"), m_projectionLabel);
+    basemapForm->addRow(tr("Active CRS"), m_projectionLabel);
 
-    m_utmCheck = new QCheckBox(tr("Show UTM zones"), settingsBox);
+    m_utmCheck = new QCheckBox(tr("Show UTM zones"), basemapBox);
     m_utmCheck->setToolTip(tr("Overlay standard 6° UTM zone boundaries and labels (N/S)."));
-    form->addRow(QString(), m_utmCheck);
+    basemapForm->addRow(QString(), m_utmCheck);
 
-    m_extentLabelCheck = new QCheckBox(tr("Show size label on rectangle (km)"), settingsBox);
-    m_extentLabelCheck->setChecked(true);
-    m_extentLabelCheck->setToolTip(tr("Draw width × height (rounded km) next to the selection."));
-    form->addRow(QString(), m_extentLabelCheck);
+    m_basemapInfoLabel = new QLabel(basemapBox);
+    m_basemapInfoLabel->setWordWrap(true);
+    m_basemapInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_basemapInfoLabel->setStyleSheet(QStringLiteral("QLabel { color: #333; }"));
+    basemapForm->addRow(tr("Source"), m_basemapInfoLabel);
+    rightLayout->addWidget(basemapBox);
+    updateBasemapInfo();
 
-    m_zoomCombo = new QComboBox(settingsBox);
-    m_zoomCombo->setToolTip(tr("Map view zoom only — does not change download detail."));
-    form->addRow(tr("Zoom Level"), m_zoomCombo);
+    // 2) Selection — search + bbox readout
+    auto *coordsBox = new QGroupBox(tr("Selection"), right);
+    auto *coordsForm = new QFormLayout(coordsBox);
 
-    auto *searchRow = new QWidget(settingsBox);
+    auto *searchRow = new QWidget(coordsBox);
     auto *searchLayout = new QHBoxLayout(searchRow);
     searchLayout->setContentsMargins(0, 0, 0, 0);
     m_searchEdit = new QLineEdit(searchRow);
@@ -102,7 +110,37 @@ MainWindow::MainWindow(QWidget *parent)
     m_searchBtn->setFixedWidth(40);
     searchLayout->addWidget(m_searchEdit);
     searchLayout->addWidget(m_searchBtn);
-    form->addRow(tr("Search"), searchRow);
+    coordsForm->addRow(tr("Search"), searchRow);
+
+    m_extentLabelCheck = new QCheckBox(tr("Show size label on rectangle (km)"), coordsBox);
+    m_extentLabelCheck->setChecked(true);
+    m_extentLabelCheck->setToolTip(tr("Draw width × height (rounded km) next to the selection."));
+    coordsForm->addRow(QString(), m_extentLabelCheck);
+
+    m_westLabel = new QLabel(tr("—"), coordsBox);
+    m_eastLabel = new QLabel(tr("—"), coordsBox);
+    m_northLabel = new QLabel(tr("—"), coordsBox);
+    m_southLabel = new QLabel(tr("—"), coordsBox);
+    m_extentLabel = new QLabel(tr("—"), coordsBox);
+    m_metersLabel = new QLabel(tr("—"), coordsBox);
+    m_utmZoneLabel = new QLabel(tr("—"), coordsBox);
+    for (QLabel *lab : {m_westLabel, m_eastLabel, m_northLabel, m_southLabel,
+                        m_extentLabel, m_metersLabel, m_utmZoneLabel}) {
+        lab->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        lab->setWordWrap(true);
+    }
+    coordsForm->addRow(tr("North (lat)"), m_northLabel);
+    coordsForm->addRow(tr("South (lat)"), m_southLabel);
+    coordsForm->addRow(tr("West (lon)"), m_westLabel);
+    coordsForm->addRow(tr("East (lon)"), m_eastLabel);
+    coordsForm->addRow(tr("Extent"), m_extentLabel);
+    coordsForm->addRow(tr("Size (m)"), m_metersLabel);
+    coordsForm->addRow(tr("UTM zone"), m_utmZoneLabel);
+    rightLayout->addWidget(coordsBox);
+
+    // 3) Export settings — download detail, output path/format
+    auto *settingsBox = new QGroupBox(tr("Export settings"), right);
+    auto *form = new QFormLayout(settingsBox);
 
     m_detailLevelCombo = new QComboBox(settingsBox);
     m_detailLevelCombo->setToolTip(
@@ -153,41 +191,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_filenameEdit->setPlaceholderText(tr("YYYY-MM-DD-HH-MM-SS_<NAME>_GeoTIFF.tif"));
     form->addRow(tr("Filename"), m_filenameEdit);
     refreshExportFilename();
-
     rightLayout->addWidget(settingsBox);
-
-    auto *basemapBox = new QGroupBox(tr("Basemap info"), right);
-    auto *basemapLayout = new QVBoxLayout(basemapBox);
-    m_basemapInfoLabel = new QLabel(basemapBox);
-    m_basemapInfoLabel->setWordWrap(true);
-    m_basemapInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_basemapInfoLabel->setStyleSheet(QStringLiteral("QLabel { color: #333; }"));
-    basemapLayout->addWidget(m_basemapInfoLabel);
-    rightLayout->addWidget(basemapBox);
-    updateBasemapInfo();
-
-    auto *coordsBox = new QGroupBox(tr("Selection (WGS84 — lat, lon)"), right);
-    auto *coordsForm = new QFormLayout(coordsBox);
-    m_westLabel = new QLabel(tr("—"), coordsBox);
-    m_eastLabel = new QLabel(tr("—"), coordsBox);
-    m_northLabel = new QLabel(tr("—"), coordsBox);
-    m_southLabel = new QLabel(tr("—"), coordsBox);
-    m_extentLabel = new QLabel(tr("—"), coordsBox);
-    m_metersLabel = new QLabel(tr("—"), coordsBox);
-    m_utmZoneLabel = new QLabel(tr("—"), coordsBox);
-    for (QLabel *lab : {m_westLabel, m_eastLabel, m_northLabel, m_southLabel,
-                        m_extentLabel, m_metersLabel, m_utmZoneLabel}) {
-        lab->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        lab->setWordWrap(true);
-    }
-    coordsForm->addRow(tr("North (lat)"), m_northLabel);
-    coordsForm->addRow(tr("South (lat)"), m_southLabel);
-    coordsForm->addRow(tr("West (lon)"), m_westLabel);
-    coordsForm->addRow(tr("East (lon)"), m_eastLabel);
-    coordsForm->addRow(tr("Extent"), m_extentLabel);
-    coordsForm->addRow(tr("Size (m)"), m_metersLabel);
-    coordsForm->addRow(tr("UTM zone"), m_utmZoneLabel);
-    rightLayout->addWidget(coordsBox);
 
     m_downloadBtn = new QPushButton(tr("Download selected rectangle"), right);
     m_downloadBtn->setEnabled(false);
