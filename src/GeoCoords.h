@@ -160,7 +160,8 @@ inline QString toMgrs(double lonDeg, double latDeg, int precision = 5)
         nStr = QStringLiteral("%1").arg(nInt, precision, 10, QLatin1Char('0'));
     }
 
-    return QStringLiteral("%1%2%3%4%5%6")
+    // Spaced MGRS: "32 U MD 11111 22222"
+    return QStringLiteral("%1 %2 %3%4 %5 %6")
         .arg(u.zone)
         .arg(band)
         .arg(col)

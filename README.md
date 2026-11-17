@@ -80,8 +80,9 @@ From the **Name** field (local time), with a format tag:
 
 ## Coordinates HUD & UTM
 
-- **Map top-right:** live mouse position in **WGS84**, **UTM**, and **MGRS** (while the cursor is over the map).
-- **Selection panel:** UTM zone of the selected rectangle (primary = center); if the bbox spans multiple zones, lists them.
+- **Map top-right:** live mouse position — **WGS84 as `lat …, lon …`**, **UTM**, and **MGRS** spaced as `32 U MD 11111 22222`.
+- **Selection panel:** corners labeled lat/lon; UTM zone (primary = center; multi-zone note if needed).
+- **Selection handles:** drag red corner/edge handles to resize the rectangle (updates meters/UTM live).
 - **Show UTM zones:** optional map overlay of 6° zone boundaries + labels.
 
 ## Basemap info panel

@@ -112,7 +112,7 @@ MainWindow::MainWindow(QWidget *parent)
     rightLayout->addWidget(basemapBox);
     updateBasemapInfo();
 
-    auto *coordsBox = new QGroupBox(tr("Selection (WGS84 / EPSG:4326)"), right);
+    auto *coordsBox = new QGroupBox(tr("Selection (WGS84 — lat, lon)"), right);
     auto *coordsForm = new QFormLayout(coordsBox);
     m_westLabel = new QLabel(tr("—"), coordsBox);
     m_eastLabel = new QLabel(tr("—"), coordsBox);
@@ -126,11 +126,11 @@ MainWindow::MainWindow(QWidget *parent)
         lab->setTextInteractionFlags(Qt::TextSelectableByMouse);
         lab->setWordWrap(true);
     }
-    coordsForm->addRow(tr("West"), m_westLabel);
-    coordsForm->addRow(tr("East"), m_eastLabel);
-    coordsForm->addRow(tr("North"), m_northLabel);
-    coordsForm->addRow(tr("South"), m_southLabel);
-    coordsForm->addRow(tr("Extent (°)"), m_extentLabel);
+    coordsForm->addRow(tr("North (lat)"), m_northLabel);
+    coordsForm->addRow(tr("South (lat)"), m_southLabel);
+    coordsForm->addRow(tr("West (lon)"), m_westLabel);
+    coordsForm->addRow(tr("East (lon)"), m_eastLabel);
+    coordsForm->addRow(tr("Extent"), m_extentLabel);
     coordsForm->addRow(tr("Size (m)"), m_metersLabel);
     coordsForm->addRow(tr("UTM zone"), m_utmZoneLabel);
     rightLayout->addWidget(coordsBox);
@@ -144,7 +144,9 @@ MainWindow::MainWindow(QWidget *parent)
     m_progress->setVisible(false);
     rightLayout->addWidget(m_progress);
 
-    m_statusLabel = new QLabel(tr("Draw a rectangle with right-drag (or Shift+left-drag)."), right);
+    m_statusLabel = new QLabel(
+        tr("Draw a rectangle with right-drag (or Shift+left-drag); drag red handles to resize."),
+        right);
     m_statusLabel->setWordWrap(true);
     rightLayout->addWidget(m_statusLabel);
     rightLayout->addStretch(1);
@@ -211,14 +213,14 @@ void MainWindow::updateCoordinateLabels(const QRectF &r)
     }
     const double dLon = r.right() - r.left();
     const double dLat = r.top() - r.bottom();
-    m_westLabel->setText(fmt(r.left()));
-    m_eastLabel->setText(fmt(r.right()));
-    m_northLabel->setText(fmt(r.top()));
-    m_southLabel->setText(fmt(r.bottom()));
+    m_westLabel->setText(tr("lon %1").arg(fmt(r.left())));
+    m_eastLabel->setText(tr("lon %1").arg(fmt(r.right())));
+    m_northLabel->setText(tr("lat %1").arg(fmt(r.top())));
+    m_southLabel->setText(tr("lat %1").arg(fmt(r.bottom())));
     m_extentLabel->setText(
-        tr("W %1  →  E %2\nN %3  →  S %4\nΔlon %5°  Δlat %6°")
-            .arg(fmt(r.left()), fmt(r.right()), fmt(r.top()), fmt(r.bottom()))
-            .arg(fmt(dLon), fmt(dLat)));
+        tr("lat %1 → %2  (Δlat %3°)\nlon %4 → %5  (Δlon %6°)")
+            .arg(fmt(r.top()), fmt(r.bottom()), fmt(dLat))
+            .arg(fmt(r.left()), fmt(r.right()), fmt(dLon)));
 
     const TileMath::ExtentMeters m = TileMath::extentMeters(r);
     m_metersLabel->setText(

@@ -6,6 +6,7 @@
 #include <QNetworkReply>
 #include <QPoint>
 #include <QPointF>
+#include <QRect>
 #include <QRectF>
 #include <QSet>
 #include <QWidget>
@@ -37,17 +38,34 @@ protected:
     void leaveEvent(QEvent *event) override;
 
 private:
-    enum class DragMode { None, Pan, Select };
+    enum class DragMode { None, Pan, Select, Resize };
+    enum class Handle {
+        None = 0,
+        NW, N, NE,
+        E,
+        SE, S, SW,
+        W
+    };
 
     QPointF screenToWorld(const QPoint &screen) const;
     QPointF worldToScreen(const QPointF &world) const;
     QPointF screenToLonLat(const QPoint &screen) const;
 
+    QRect selectionScreenRect() const;
+    QRect handleRect(Handle h, const QRect &sel) const;
+    Handle hitTestHandle(const QPoint &pos) const;
+    void applyHandleDrag(Handle h, const QPointF &lonLat);
+    static Qt::CursorShape cursorForHandle(Handle h);
+
     void requestVisibleTiles();
     void fetchTile(int z, int x, int y);
     void drawUtmOverlay(QPainter &p) const;
     void drawMouseHud(QPainter &p) const;
+    void drawSelection(QPainter &p) const;
     static QString tileKey(int z, int x, int y);
+
+    static constexpr int kHandleSize = 10;
+    static constexpr int kHandleHitSlop = 6;
 
     QNetworkAccessManager m_nam;
     QHash<QString, QImage> m_tiles;
@@ -59,6 +77,8 @@ private:
     bool m_showUtmZones = false;
 
     DragMode m_dragMode = DragMode::None;
+    Handle m_activeHandle = Handle::None;
+    Handle m_hoverHandle = Handle::None;
     QPoint m_lastMousePos;
     QPoint m_selectStart;
     QPoint m_selectCurrent;
