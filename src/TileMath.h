@@ -74,7 +74,7 @@ inline bool isValidLonLatRect(const QRectF &r)
     return r.right() > r.left() && r.top() > r.bottom();
 }
 
-// Choose OSM zoom so that the longer bbox edge maps to ~targetLongestPx pixels.
+// Choose slippy-map zoom so that the longer bbox edge maps to ~targetLongestPx pixels.
 inline int zoomForResolution(const QRectF &lonLatRect, int targetLongestPx)
 {
     const QRectF r = normalizeLonLatRect(lonLatRect);
@@ -95,6 +95,43 @@ inline int zoomForResolution(const QRectF &lonLatRect, int targetLongestPx)
         best = z;
     }
     return best;
+}
+
+// WGS84 mean Earth radius for haversine (meters).
+inline constexpr double kEarthRadiusM = 6371008.8;
+
+inline double haversineMeters(double lon1Deg, double lat1Deg, double lon2Deg, double lat2Deg)
+{
+    const double lat1 = qDegreesToRadians(lat1Deg);
+    const double lat2 = qDegreesToRadians(lat2Deg);
+    const double dLat = lat2 - lat1;
+    const double dLon = qDegreesToRadians(lon2Deg - lon1Deg);
+    const double a = std::sin(dLat / 2.0) * std::sin(dLat / 2.0)
+                     + std::cos(lat1) * std::cos(lat2) * std::sin(dLon / 2.0) * std::sin(dLon / 2.0);
+    const double c = 2.0 * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
+    return kEarthRadiusM * c;
+}
+
+struct ExtentMeters {
+    double widthM = 0;     // east–west at mid-latitude
+    double heightM = 0;    // north–south at mid-longitude
+    double diagonalM = 0;  // NW–SE corner
+    double areaM2 = 0;     // width*height planar approx
+};
+
+inline ExtentMeters extentMeters(const QRectF &lonLatRect)
+{
+    ExtentMeters out;
+    const QRectF r = normalizeLonLatRect(lonLatRect);
+    if (!isValidLonLatRect(r))
+        return out;
+    const double midLat = 0.5 * (r.top() + r.bottom());
+    const double midLon = 0.5 * (r.left() + r.right());
+    out.widthM = haversineMeters(r.left(), midLat, r.right(), midLat);
+    out.heightM = haversineMeters(midLon, r.top(), midLon, r.bottom());
+    out.diagonalM = haversineMeters(r.left(), r.top(), r.right(), r.bottom());
+    out.areaM2 = out.widthM * out.heightM;
+    return out;
 }
 
 } // namespace TileMath

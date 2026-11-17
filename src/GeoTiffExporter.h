@@ -8,19 +8,25 @@
 
 class QNetworkAccessManager;
 
-// Downloads OSM tiles covering a WGS84 bbox, stitches/crops to the requested
-// longest-side resolution, and writes an uncompressed RGB GeoTIFF with EPSG:4326
-// geotransform. No GDAL dependency — tags are written manually.
+// Downloads basemap tiles for a WGS84 bbox, stitches/crops to the requested
+// longest-side resolution, and writes GeoTIFF or a pragmatic Cloud Optimized
+// GeoTIFF (tiled + overviews + IFDs-before-data layout). No GDAL.
 class GeoTiffExporter : public QObject
 {
     Q_OBJECT
 public:
+    enum class Format {
+        GeoTiff,
+        Cog
+    };
+
     explicit GeoTiffExporter(QObject *parent = nullptr);
 
-    // Asynchronous export. Emits finished() or failed().
     void exportRectangle(const QRectF &lonLatRect,
                          int longestSidePx,
-                         const QString &outputPath);
+                         const QString &outputPath,
+                         const QString &basemapId = QStringLiteral("osm"),
+                         Format format = Format::GeoTiff);
 
 signals:
     void progress(const QString &message);
@@ -35,12 +41,18 @@ private:
                       double west, double north,
                       double pixelSizeX, double pixelSizeY,
                       const QString &path);
+    bool writeCog(const QImage &image,
+                  double west, double north,
+                  double pixelSizeX, double pixelSizeY,
+                  const QString &path);
 
     QNetworkAccessManager *m_nam = nullptr;
     QRectF m_rect;
     int m_longestSide = 1024;
     int m_zoom = 2;
     QString m_outputPath;
+    QString m_basemapId = QStringLiteral("osm");
+    Format m_format = Format::GeoTiff;
     int m_pending = 0;
     int m_failedTiles = 0;
     QHash<QString, QImage> m_tiles;

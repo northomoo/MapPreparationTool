@@ -23,6 +23,7 @@ add_executable(MapPreparationTool
     src/MapWidget.cpp
     src/GeoTiffExporter.h
     src/GeoTiffExporter.cpp
+    src/Basemap.h
     src/TileMath.h
 )
 

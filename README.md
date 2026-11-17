@@ -1,23 +1,21 @@
-# MapPreparationTool (MVP)
+# MapPreparationTool
 
-Local Qt 5.15 Widgets app for selecting a map rectangle and exporting a georeferenced **GeoTIFF** (WGS84 / EPSG:4326).
+Local Qt 5.15 Widgets app for selecting a map rectangle and exporting a georeferenced **GeoTIFF** or **Cloud Optimized GeoTIFF (COG)** (WGS84 / EPSG:4326).
 
 ## Requirements (this machine)
 
 - Qt **5.15.2** MinGW 64-bit: `C:\Users\Norbert\Qt\5.15.2\mingw81_64`
 - MinGW toolchain: `C:\Users\Norbert\Qt\Tools\mingw810_64\bin`
-- CMake 3.16+ and Ninja (already installed via WinGet)
-- **OpenSSL 1.1** DLLs (`libssl-1_1-x64.dll`, `libcrypto-1_1-x64.dll`) for HTTPS OSM tiles — vendored under `third_party/openssl-1.1/bin` and copied next to the exe on build
+- CMake 3.16+ and Ninja (WinGet)
+- **OpenSSL 1.1** DLLs under `third_party/openssl-1.1/bin` (copied next to the exe on build) for HTTPS tiles
 
-**Not required for MVP:** GDAL (GeoTIFF tags are written by a small built-in writer).
+**Not required:** GDAL — GeoTIFF/COG tags and tiling are written by a built-in writer.
 
 ## Why not QWebEngineView + Leaflet?
 
-Qt **WebEngine is not available for MinGW** on Windows (only `win64_msvc2019_64`), and this PC has **no MSVC/Visual Studio** install. MVP therefore uses a **native OSM slippy-map widget** (same UX: pan, zoom, rectangle select, OSM tiles). A WebEngine/Leaflet backend can replace `MapWidget` later when an MSVC Qt kit is present.
+Qt **WebEngine is not available for MinGW** on Windows, and this PC has **no MSVC**. The app uses a **native slippy-map widget** instead.
 
 ## Open / build / run
-
-PowerShell:
 
 ```powershell
 $env:PATH = "C:\Users\Norbert\Qt\Tools\mingw810_64\bin;C:\Users\Norbert\Qt\5.15.2\mingw81_64\bin;C:\Users\Norbert\MapPreparationTool\third_party\openssl-1.1\bin;" + $env:PATH
@@ -28,49 +26,63 @@ cmake --build build
 .\build\MapPreparationTool.exe
 ```
 
-Headless export smoke test:
+Smoke tests:
 
 ```powershell
 .\build\MapPreparationTool.exe --smoke-export
-# writes %TEMP%\MapPreparationToolSmoke\smoke.tif
+.\build\MapPreparationTool.exe --smoke-export --basemap=esri
+.\build\MapPreparationTool.exe --smoke-export-cog
+# files under %TEMP%\MapPreparationToolSmoke\
 ```
 
 ## Usage
 
-1. **Pan:** left-drag  
-2. **Zoom:** mouse wheel  
-3. **Select rectangle:** right-drag (or Shift+left-drag)  
-4. Set **resolution**, **folder**, **filename**, keep format **GeoTIFF**  
-5. Click **Download selected rectangle** — only the selected bbox is fetched/stitched (not the whole viewport unless they match)
+1. **Pan:** left-drag · **Zoom:** wheel · **Select:** right-drag (or Shift+left-drag) — red rectangle  
+2. Choose **basemap** (OpenStreetMap or Esri World Imagery)  
+3. Optional: **Show UTM zones** overlay  
+4. Enter a **Name**; **Filename** auto-fills as `YYYY-MM-DD-HH-MM-SS_<NAME>.tif` (local time; name sanitized)  
+5. Set resolution / folder / format (GeoTIFF or COG)  
+6. **Download selected rectangle** — only the selected bbox is fetched (not the whole viewport)
 
-## Resolution choices
+## Resolution
 
-Dropdown values are **longest-side pixel targets**: **1024 / 2048 / 4096**.
+Longest-side targets: **1024 / 2048 / 4096** px. Export picks a slippy zoom, crops the bbox, then scales.
 
-Export flow:
+## Extent in meters
 
-1. Pick an OSM zoom where the bbox’s longer edge is about that many pixels  
-2. Download only tiles intersecting the bbox  
-3. Crop to the exact WGS84 rectangle  
-4. Scale so the longest side equals the chosen size  
+Besides WGS84 corners, the panel shows **width / height / diagonal (m)** via haversine (W–E at mid-latitude, N–S at mid-longitude) and an approximate area.
 
-Pixel size in the GeoTIFF is then `(Δlon / width)` and `(Δlat / height)` degrees.
+## Basemaps
 
-## GeoTIFF implementation
+| Id | Status |
+|----|--------|
+| OpenStreetMap | Working (`tile.openstreetmap.org`) |
+| Esri World Imagery | Working (`…/World_Imagery/MapServer/tile/{z}/{y}/{x}`) — attribution shown on map |
+| Google | Disabled (needs API key) |
 
-- **No GDAL** on this machine → custom uncompressed RGB GeoTIFF writer  
-- Tags: `ModelTiepoint`, `ModelPixelScale`, `GeoKeyDirectory` (Geographic / WGS 84 / EPSG:4326)  
-- Readable by QGIS and GDAL-based tools for basic display/georeference checks  
+## UTM overlay
 
-## Known limits (MVP)
+Checkbox **Show UTM zones** draws standard 6° zone meridians, the equator, and `NN`/`NS` labels. Lightweight native paint (no WebEngine). Norway/Svalbard exceptions not modeled.
+
+## GeoTIFF / COG (no GDAL)
+
+- **GeoTIFF:** uncompressed RGB strip + `ModelTiepoint` / `ModelPixelScale` / GeoKeys (EPSG:4326)  
+- **COG:** pragmatic Cloud Optimized GeoTIFF — **256×256 tiles**, overview IFDs, IFDs-before-data layout, same georeference tags. Uncompressed (no LZW/Deflate dependency). Enough for typical COG-aware readers; not a GDAL `gdal_translate -of COG` clone.
+
+## Filename pattern
+
+From the **Name** field: `YYYY-MM-DD-HH-MM-SS_<NAME>.tif` (local time). `<NAME>` is sanitized for filesystem safety (`\ / : * ? " < > |` and control chars → `_`). Filename refreshes when Name changes unless you edit Filename manually; empty filename on download regenerates it.
+
+## Known limits
 
 | Topic | Status |
 |--------|--------|
-| Basemap | **OSM only** — Google / Esri listed in UI but not wired (no API key) |
-| Map engine | Native tiles, not Leaflet/WebEngine (see above) |
-| Formats | GeoTIFF only — COG and JPG disabled/TODO |
-| Tile cap | Max **256** OSM tiles per export (shrink selection or lower resolution) |
-| Attribution | OSM tiles; respect [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/) for heavy use |
+| Map engine | Native tiles, not Leaflet/WebEngine |
+| Google basemap | Deferred |
+| JPG export | Disabled/TODO |
+| COG compression | Uncompressed tiles only |
+| Tile cap | Max **256** tiles per export |
+| UTM | Standard 6° grid only |
 
 ## Project layout
 
@@ -81,7 +93,9 @@ MapPreparationTool/
   src/
     main.cpp
     MainWindow.*
-    MapWidget.*      # OSM map + selection
-    GeoTiffExporter.*# tile download + GeoTIFF
+    MapWidget.*
+    GeoTiffExporter.*
+    Basemap.h
     TileMath.h
+  third_party/openssl-1.1/bin/
 ```

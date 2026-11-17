@@ -1,6 +1,8 @@
 #include "MapWidget.h"
+#include "Basemap.h"
 #include "TileMath.h"
 
+#include <QFontMetrics>
 #include <QMouseEvent>
 #include <QNetworkRequest>
 #include <QPainter>
@@ -40,6 +42,71 @@ void MapWidget::setBasemapId(const QString &id)
     requestVisibleTiles();
 }
 
+void MapWidget::setShowUtmZones(bool show)
+{
+    if (m_showUtmZones == show)
+        return;
+    m_showUtmZones = show;
+    update();
+}
+
+void MapWidget::drawUtmOverlay(QPainter &p) const
+{
+    // Standard 6°-wide UTM zones (1–60). Lightweight lines + labels; no Norway/Svalbard exceptions.
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+
+    const QPen zonePen(QColor(255, 210, 40, 200), 1.5, Qt::DashLine);
+    const QPen equatorPen(QColor(255, 140, 40, 220), 2.0, Qt::SolidLine);
+    p.setBrush(Qt::NoBrush);
+
+    // Longitude boundaries every 6° from -180 to 180.
+    for (int zone = 0; zone <= 60; ++zone) {
+        const double lon = -180.0 + 6.0 * zone;
+        const QPointF a = worldToScreen(TileMath::lonLatToWorld(lon, 85.0, m_zoom));
+        const QPointF b = worldToScreen(TileMath::lonLatToWorld(lon, -85.0, m_zoom));
+        // Cull if entirely off-screen horizontally.
+        if ((a.x() < -40 && b.x() < -40) || (a.x() > width() + 40 && b.x() > width() + 40))
+            continue;
+        p.setPen(zonePen);
+        p.drawLine(a, b);
+    }
+
+    // Equator (N/S hemisphere split).
+    {
+        const QPointF a = worldToScreen(TileMath::lonLatToWorld(-180.0, 0.0, m_zoom));
+        const QPointF b = worldToScreen(TileMath::lonLatToWorld(180.0, 0.0, m_zoom));
+        p.setPen(equatorPen);
+        p.drawLine(a, b);
+    }
+
+    // Zone labels at ~±30° latitude when zoomed in enough.
+    if (m_zoom >= 2) {
+        QFont font = p.font();
+        font.setBold(true);
+        font.setPointSizeF(qMax(8.0, font.pointSizeF()));
+        p.setFont(font);
+        for (int zone = 1; zone <= 60; ++zone) {
+            const double lon = -180.0 + 6.0 * (zone - 1) + 3.0; // zone center
+            for (double lat : {30.0, -30.0}) {
+                const QPointF screen = worldToScreen(TileMath::lonLatToWorld(lon, lat, m_zoom));
+                if (screen.x() < -20 || screen.x() > width() + 20 || screen.y() < -20 || screen.y() > height() + 20)
+                    continue;
+                const QString label = QStringLiteral("%1%2").arg(zone).arg(lat >= 0 ? QLatin1Char('N') : QLatin1Char('S'));
+                const QFontMetrics fm(font);
+                const QRect textRect = fm.boundingRect(label).adjusted(-4, -2, 4, 2);
+                QRect box = textRect;
+                box.moveCenter(screen.toPoint());
+                p.fillRect(box, QColor(0, 0, 0, 150));
+                p.setPen(QColor(255, 230, 80));
+                p.drawText(box, Qt::AlignCenter, label);
+            }
+        }
+    }
+
+    p.restore();
+}
+
 QPointF MapWidget::screenToWorld(const QPoint &screen) const
 {
     const QPointF centerWorld = TileMath::lonLatToWorld(m_centerLonLat.x(), m_centerLonLat.y(), m_zoom);
@@ -66,7 +133,7 @@ QString MapWidget::tileKey(int z, int x, int y)
 
 void MapWidget::fetchTile(int z, int x, int y)
 {
-    if (m_basemapId != QLatin1String("osm"))
+    if (!Basemap::isSupported(m_basemapId))
         return;
 
     const QString key = tileKey(z, x, y);
@@ -74,11 +141,9 @@ void MapWidget::fetchTile(int z, int x, int y)
         return;
 
     m_inflight.insert(key);
-    // OSM tile usage policy: identify the application via User-Agent.
-    const QUrl url(QStringLiteral("https://tile.openstreetmap.org/%1/%2/%3.png").arg(z).arg(x).arg(y));
+    const QUrl url(Basemap::tileUrl(m_basemapId, z, x, y));
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("MapPreparationTool/0.1 (local MVP; Qt; contact: local-dev)"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, Basemap::userAgent());
     req.setAttribute(QNetworkRequest::User, key);
 
     QNetworkReply *reply = m_nam.get(req);
@@ -98,7 +163,7 @@ void MapWidget::fetchTile(int z, int x, int y)
 
 void MapWidget::requestVisibleTiles()
 {
-    if (m_basemapId != QLatin1String("osm")) {
+    if (!Basemap::isSupported(m_basemapId)) {
         update();
         return;
     }
@@ -128,10 +193,10 @@ void MapWidget::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.fillRect(rect(), QColor(30, 40, 50));
 
-    if (m_basemapId != QLatin1String("osm")) {
+    if (!Basemap::isSupported(m_basemapId)) {
         p.setPen(Qt::white);
         p.drawText(rect(), Qt::AlignCenter,
-                   tr("Basemap \"%1\" is not available in MVP.\nOpenStreetMap only.").arg(m_basemapId));
+                   tr("Basemap \"%1\" is not available.\nUse OpenStreetMap or Esri World Imagery.").arg(m_basemapId));
     } else {
         const int n = 1 << m_zoom;
         const QPointF tlWorld = screenToWorld(QPoint(0, 0));
@@ -160,7 +225,10 @@ void MapWidget::paintEvent(QPaintEvent *)
         }
     }
 
-    // Selection rectangle (screen space while dragging, or projected from lon/lat).
+    if (m_showUtmZones)
+        drawUtmOverlay(p);
+
+    // Selection rectangle — bright red, thick stroke for visibility.
     QRect selScreen;
     if (m_dragMode == DragMode::Select) {
         selScreen = QRect(m_selectStart, m_selectCurrent).normalized();
@@ -173,13 +241,27 @@ void MapWidget::paintEvent(QPaintEvent *)
     }
 
     if (!selScreen.isNull() && selScreen.isValid()) {
-        p.setPen(QPen(QColor(0, 180, 255), 2, Qt::DashLine));
-        p.setBrush(QColor(0, 180, 255, 40));
+        p.setPen(QPen(QColor(220, 20, 20), 4, Qt::SolidLine));
+        p.setBrush(QColor(220, 20, 20, 55));
         p.drawRect(selScreen);
+        // Outer contrast edge so it stays visible on red imagery too.
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(255, 255, 255, 180), 1, Qt::SolidLine));
+        p.drawRect(selScreen.adjusted(-1, -1, 1, 1));
     }
 
     p.setPen(QColor(220, 220, 220));
-    p.drawText(8, 18, tr("LMB drag: pan  |  RMB / Shift+LMB drag: select rectangle  |  Wheel: zoom (%1)").arg(m_zoom));
+    p.drawText(8, 18, tr("LMB drag: pan  |  RMB / Shift+LMB drag: select  |  Wheel: zoom (%1)").arg(m_zoom));
+
+    if (Basemap::isSupported(m_basemapId)) {
+        p.setPen(QColor(240, 240, 240));
+        const QString attr = Basemap::attribution(m_basemapId);
+        const QFontMetrics fm(p.font());
+        const int w = fm.horizontalAdvance(attr) + 12;
+        const QRect attrRect(8, height() - 24, qMin(w, width() - 16), 18);
+        p.fillRect(attrRect.adjusted(-4, -2, 4, 2), QColor(0, 0, 0, 140));
+        p.drawText(attrRect, Qt::AlignLeft | Qt::AlignVCenter, attr);
+    }
 }
 
 void MapWidget::resizeEvent(QResizeEvent *event)
@@ -196,7 +278,6 @@ void MapWidget::wheelEvent(QWheelEvent *event)
     else
         m_zoom = qMax(2, m_zoom - 1);
 
-    // Keep the cursor lon/lat under the same screen position.
     const QPointF afterWorld = TileMath::lonLatToWorld(before.x(), before.y(), m_zoom);
     const QPointF screen = event->position();
     const QPointF newCenterWorld(afterWorld.x() - (screen.x() - width() / 2.0),
@@ -252,7 +333,6 @@ void MapWidget::mouseReleaseEvent(QMouseEvent *event)
         if (screenRect.width() >= 4 && screenRect.height() >= 4) {
             const QPointF a = screenToLonLat(screenRect.topLeft());
             const QPointF b = screenToLonLat(screenRect.bottomRight());
-            // lon/lat rectangle: left=west, top=north, right=east, bottom=south
             const double west = qMin(a.x(), b.x());
             const double east = qMax(a.x(), b.x());
             const double north = qMax(a.y(), b.y());

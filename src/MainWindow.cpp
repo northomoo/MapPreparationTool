@@ -1,8 +1,11 @@
 #include "MainWindow.h"
-#include "GeoTiffExporter.h"
+#include "Basemap.h"
 #include "MapWidget.h"
+#include "TileMath.h"
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -13,6 +16,7 @@
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSplitter>
 #include <QStandardItemModel>
 #include <QStandardPaths>
@@ -39,13 +43,19 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_basemapCombo = new QComboBox(settingsBox);
     m_basemapCombo->addItem(tr("OpenStreetMap"), QStringLiteral("osm"));
+    m_basemapCombo->addItem(tr("Esri World Imagery"), QStringLiteral("esri"));
     m_basemapCombo->addItem(tr("Google Maps (TODO — needs API key)"), QStringLiteral("google"));
-    m_basemapCombo->addItem(tr("Esri World Imagery (TODO)"), QStringLiteral("esri"));
-    // Keep non-OSM entries visible but mark them inactive in the map widget.
+    if (auto *model = qobject_cast<QStandardItemModel *>(m_basemapCombo->model())) {
+        if (model->item(2))
+            model->item(2)->setEnabled(false);
+    }
     form->addRow(tr("Basemap"), m_basemapCombo);
 
+    m_utmCheck = new QCheckBox(tr("Show UTM zones"), settingsBox);
+    m_utmCheck->setToolTip(tr("Overlay standard 6° UTM zone boundaries and labels (N/S)."));
+    form->addRow(QString(), m_utmCheck);
+
     m_resolutionCombo = new QComboBox(settingsBox);
-    // Longest-side pixel targets; export picks OSM zoom then scales to this size.
     m_resolutionCombo->addItem(tr("1024 px (longest side)"), 1024);
     m_resolutionCombo->addItem(tr("2048 px (longest side)"), 2048);
     m_resolutionCombo->addItem(tr("4096 px (longest side)"), 4096);
@@ -64,17 +74,21 @@ MainWindow::MainWindow(QWidget *parent)
     folderLayout->addWidget(browseBtn);
     form->addRow(tr("Target folder"), folderRow);
 
+    m_nameEdit = new QLineEdit(settingsBox);
+    m_nameEdit->setPlaceholderText(tr("e.g. Berlin-center"));
+    m_nameEdit->setText(QStringLiteral("export"));
+    form->addRow(tr("Name"), m_nameEdit);
+
     m_filenameEdit = new QLineEdit(settingsBox);
-    m_filenameEdit->setText(QStringLiteral("map_export"));
+    m_filenameEdit->setPlaceholderText(tr("YYYY-MM-DD-HH-MM-SS_<NAME>.tif"));
     form->addRow(tr("Filename"), m_filenameEdit);
+    refreshExportFilename();
 
     m_formatCombo = new QComboBox(settingsBox);
     m_formatCombo->addItem(tr("GeoTIFF (.tif)"), QStringLiteral("geotiff"));
-    m_formatCombo->addItem(tr("CloudOptimized GeoTIFF (TODO)"), QStringLiteral("cog"));
+    m_formatCombo->addItem(tr("Cloud Optimized GeoTIFF (COG)"), QStringLiteral("cog"));
     m_formatCombo->addItem(tr("JPG (TODO)"), QStringLiteral("jpg"));
     if (auto *model = qobject_cast<QStandardItemModel *>(m_formatCombo->model())) {
-        if (model->item(1))
-            model->item(1)->setEnabled(false);
         if (model->item(2))
             model->item(2)->setEnabled(false);
     }
@@ -89,17 +103,17 @@ MainWindow::MainWindow(QWidget *parent)
     m_northLabel = new QLabel(tr("—"), coordsBox);
     m_southLabel = new QLabel(tr("—"), coordsBox);
     m_extentLabel = new QLabel(tr("—"), coordsBox);
-    m_westLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_eastLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_northLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_southLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_extentLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_extentLabel->setWordWrap(true);
+    m_metersLabel = new QLabel(tr("—"), coordsBox);
+    for (QLabel *lab : {m_westLabel, m_eastLabel, m_northLabel, m_southLabel, m_extentLabel, m_metersLabel}) {
+        lab->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        lab->setWordWrap(true);
+    }
     coordsForm->addRow(tr("West"), m_westLabel);
     coordsForm->addRow(tr("East"), m_eastLabel);
     coordsForm->addRow(tr("North"), m_northLabel);
     coordsForm->addRow(tr("South"), m_southLabel);
-    coordsForm->addRow(tr("Extent"), m_extentLabel);
+    coordsForm->addRow(tr("Extent (°)"), m_extentLabel);
+    coordsForm->addRow(tr("Size (m)"), m_metersLabel);
     rightLayout->addWidget(coordsBox);
 
     m_downloadBtn = new QPushButton(tr("Download selected rectangle"), right);
@@ -119,16 +133,24 @@ MainWindow::MainWindow(QWidget *parent)
     splitter->addWidget(right);
     splitter->setStretchFactor(0, 4);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({900, 320});
+    splitter->setSizes({900, 340});
 
     connect(m_map, &MapWidget::selectionChanged, this, &MainWindow::onSelectionChanged);
     connect(m_basemapCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onBasemapChanged);
+    connect(m_utmCheck, &QCheckBox::toggled, this, &MainWindow::onUtmToggled);
     connect(browseBtn, &QPushButton::clicked, this, &MainWindow::browseFolder);
     connect(m_downloadBtn, &QPushButton::clicked, this, &MainWindow::downloadSelection);
     connect(m_exporter, &GeoTiffExporter::progress, this, &MainWindow::onExportProgress);
     connect(m_exporter, &GeoTiffExporter::finished, this, &MainWindow::onExportFinished);
     connect(m_exporter, &GeoTiffExporter::failed, this, &MainWindow::onExportFailed);
+    connect(m_nameEdit, &QLineEdit::textChanged, this, [this](const QString &) {
+        if (!m_filenameTouched)
+            refreshExportFilename();
+    });
+    connect(m_filenameEdit, &QLineEdit::textEdited, this, [this](const QString &) {
+        m_filenameTouched = true;
+    });
 }
 
 void MainWindow::onSelectionChanged(const QRectF &lonLatRect)
@@ -143,12 +165,26 @@ void MainWindow::onSelectionChanged(const QRectF &lonLatRect)
 void MainWindow::updateCoordinateLabels(const QRectF &r)
 {
     auto fmt = [](double v) { return QString::number(v, 'f', 6); };
+    auto fmtM = [](double v) {
+        if (v >= 1000.0)
+            return QStringLiteral("%1 km").arg(QString::number(v / 1000.0, 'f', 2));
+        return QStringLiteral("%1 m").arg(QString::number(v, 'f', 1));
+    };
+    auto fmtArea = [](double m2) {
+        if (m2 >= 1.0e6)
+            return QStringLiteral("%1 km²").arg(QString::number(m2 / 1.0e6, 'f', 3));
+        if (m2 >= 1.0e4)
+            return QStringLiteral("%1 ha").arg(QString::number(m2 / 1.0e4, 'f', 2));
+        return QStringLiteral("%1 m²").arg(QString::number(m2, 'f', 0));
+    };
+
     if (r.isNull() || !(r.right() > r.left() && r.top() > r.bottom())) {
         m_westLabel->setText(tr("—"));
         m_eastLabel->setText(tr("—"));
         m_northLabel->setText(tr("—"));
         m_southLabel->setText(tr("—"));
         m_extentLabel->setText(tr("—"));
+        m_metersLabel->setText(tr("—"));
         return;
     }
     const double dLon = r.right() - r.left();
@@ -161,17 +197,29 @@ void MainWindow::updateCoordinateLabels(const QRectF &r)
         tr("W %1  →  E %2\nN %3  →  S %4\nΔlon %5°  Δlat %6°")
             .arg(fmt(r.left()), fmt(r.right()), fmt(r.top()), fmt(r.bottom()))
             .arg(fmt(dLon), fmt(dLat)));
+
+    const TileMath::ExtentMeters m = TileMath::extentMeters(r);
+    m_metersLabel->setText(
+        tr("Width %1\nHeight %2\nDiagonal %3\nArea ≈ %4\n(haversine W–E @ mid-lat / N–S @ mid-lon)")
+            .arg(fmtM(m.widthM), fmtM(m.heightM), fmtM(m.diagonalM), fmtArea(m.areaM2)));
 }
 
 void MainWindow::onBasemapChanged(int index)
 {
     const QString id = m_basemapCombo->itemData(index).toString();
     m_map->setBasemapId(id);
-    if (id != QLatin1String("osm")) {
-        m_statusLabel->setText(tr("MVP supports OpenStreetMap only. Google/other basemaps are deferred (no API key / not wired)."));
+    if (!Basemap::isSupported(id)) {
+        m_statusLabel->setText(tr("Basemap \"%1\" is not available (Google needs an API key).").arg(id));
     } else {
-        m_statusLabel->setText(tr("OpenStreetMap basemap active."));
+        m_statusLabel->setText(tr("%1 basemap active. %2")
+                                   .arg(Basemap::displayName(id), Basemap::attribution(id)));
     }
+}
+
+void MainWindow::onUtmToggled(bool checked)
+{
+    m_map->setShowUtmZones(checked);
+    m_statusLabel->setText(checked ? tr("UTM zone overlay on.") : tr("UTM zone overlay off."));
 }
 
 void MainWindow::browseFolder()
@@ -181,11 +229,45 @@ void MainWindow::browseFolder()
         m_folderEdit->setText(dir);
 }
 
+QString MainWindow::sanitizeName(const QString &raw)
+{
+    QString s = raw.trimmed();
+    // Replace path separators and Windows-forbidden characters with '_'.
+    static const QRegularExpression bad(QStringLiteral(R"([\\/:*?"<>|\x00-\x1F]+)"));
+    s.replace(bad, QStringLiteral("_"));
+    s.replace(QLatin1Char(' '), QLatin1Char('_'));
+    // Collapse repeats and trim dots/underscores from ends.
+    static const QRegularExpression multiUnderscore(QStringLiteral("_{2,}"));
+    s.replace(multiUnderscore, QStringLiteral("_"));
+    while (s.startsWith(QLatin1Char('.')) || s.startsWith(QLatin1Char('_')))
+        s.remove(0, 1);
+    while (s.endsWith(QLatin1Char('.')) || s.endsWith(QLatin1Char('_')))
+        s.chop(1);
+    if (s.isEmpty())
+        s = QStringLiteral("export");
+    if (s.size() > 80)
+        s = s.left(80);
+    return s;
+}
+
+QString MainWindow::makeExportFilename(const QString &rawName, const QDateTime &when)
+{
+    const QString stamp = when.toString(QStringLiteral("yyyy-MM-dd-HH-mm-ss"));
+    const QString name = sanitizeName(rawName);
+    return QStringLiteral("%1_%2.tif").arg(stamp, name);
+}
+
+void MainWindow::refreshExportFilename()
+{
+    m_filenameEdit->setText(makeExportFilename(m_nameEdit->text(), QDateTime::currentDateTime()));
+    m_filenameTouched = false;
+}
+
 QString MainWindow::buildOutputPath() const
 {
     QString name = m_filenameEdit->text().trimmed();
     if (name.isEmpty())
-        name = QStringLiteral("map_export");
+        name = makeExportFilename(m_nameEdit->text(), QDateTime::currentDateTime());
     if (!name.endsWith(QLatin1String(".tif"), Qt::CaseInsensitive)
         && !name.endsWith(QLatin1String(".tiff"), Qt::CaseInsensitive)) {
         name += QStringLiteral(".tif");
@@ -198,6 +280,13 @@ int MainWindow::selectedLongestSide() const
     return m_resolutionCombo->currentData().toInt();
 }
 
+GeoTiffExporter::Format MainWindow::selectedFormat() const
+{
+    if (m_formatCombo->currentData().toString() == QLatin1String("cog"))
+        return GeoTiffExporter::Format::Cog;
+    return GeoTiffExporter::Format::GeoTiff;
+}
+
 void MainWindow::downloadSelection()
 {
     if (m_exporting)
@@ -206,12 +295,15 @@ void MainWindow::downloadSelection()
         QMessageBox::warning(this, tr("No selection"), tr("Select a rectangle on the map first."));
         return;
     }
-    if (m_basemapCombo->currentData().toString() != QLatin1String("osm")) {
-        QMessageBox::warning(this, tr("Basemap"), tr("Only OpenStreetMap downloads are implemented in MVP."));
+    const QString basemap = m_basemapCombo->currentData().toString();
+    if (!Basemap::isSupported(basemap)) {
+        QMessageBox::warning(this, tr("Basemap"),
+                             tr("Only OpenStreetMap and Esri World Imagery downloads are implemented."));
         return;
     }
-    if (m_formatCombo->currentData().toString() != QLatin1String("geotiff")) {
-        QMessageBox::warning(this, tr("Format"), tr("Only GeoTIFF is implemented in MVP."));
+    const QString fmt = m_formatCombo->currentData().toString();
+    if (fmt != QLatin1String("geotiff") && fmt != QLatin1String("cog")) {
+        QMessageBox::warning(this, tr("Format"), tr("Only GeoTIFF and COG are implemented."));
         return;
     }
 
@@ -221,12 +313,20 @@ void MainWindow::downloadSelection()
         return;
     }
 
+    // Refresh timestamped filename if the user left it empty or never edited it.
+    if (m_filenameEdit->text().trimmed().isEmpty() || !m_filenameTouched)
+        refreshExportFilename();
+
     const QString out = buildOutputPath();
     m_exporting = true;
     m_downloadBtn->setEnabled(false);
     m_progress->setVisible(true);
     m_statusLabel->setText(tr("Starting export…"));
-    m_exporter->exportRectangle(m_map->selectionLonLat(), selectedLongestSide(), out);
+    m_exporter->exportRectangle(m_map->selectionLonLat(),
+                                selectedLongestSide(),
+                                out,
+                                basemap,
+                                selectedFormat());
 }
 
 void MainWindow::onExportProgress(const QString &message)
@@ -240,7 +340,7 @@ void MainWindow::onExportFinished(const QString &path)
     m_progress->setVisible(false);
     m_downloadBtn->setEnabled(m_map->hasValidSelection());
     m_statusLabel->setText(tr("Wrote %1").arg(path));
-    QMessageBox::information(this, tr("Export complete"), tr("GeoTIFF written to:\n%1").arg(path));
+    QMessageBox::information(this, tr("Export complete"), tr("File written to:\n%1").arg(path));
 }
 
 void MainWindow::onExportFailed(const QString &error)

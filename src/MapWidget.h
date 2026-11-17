@@ -10,7 +10,6 @@
 #include <QSet>
 #include <QWidget>
 
-// Native OSM slippy-map widget (stand-in for QWebEngineView + Leaflet on MinGW).
 class MapWidget : public QWidget
 {
     Q_OBJECT
@@ -19,8 +18,11 @@ public:
 
     QRectF selectionLonLat() const; // WGS84; null rect if none / invalid
     bool hasValidSelection() const; // west<east and north>south
+    QString basemapId() const { return m_basemapId; }
 
-    void setBasemapId(const QString &id); // only "osm" is active for MVP
+    void setBasemapId(const QString &id); // "osm" | "esri" (google deferred)
+    void setShowUtmZones(bool show);
+    bool showUtmZones() const { return m_showUtmZones; }
 
 signals:
     void selectionChanged(const QRectF &lonLatRect); // empty = cleared
@@ -42,6 +44,7 @@ private:
 
     void requestVisibleTiles();
     void fetchTile(int z, int x, int y);
+    void drawUtmOverlay(QPainter &p) const;
     static QString tileKey(int z, int x, int y);
 
     QNetworkAccessManager m_nam;
@@ -51,11 +54,12 @@ private:
     int m_zoom = 3;
     QPointF m_centerLonLat{-20.0, 30.0}; // lon, lat
     QString m_basemapId = QStringLiteral("osm");
+    bool m_showUtmZones = false;
 
     DragMode m_dragMode = DragMode::None;
     QPoint m_lastMousePos;
     QPoint m_selectStart;
     QPoint m_selectCurrent;
     bool m_hasSelection = false;
-    QRectF m_selectionLonLat; // normalized lon/lat (left=west, top=north, right=east, bottom=south)
+    QRectF m_selectionLonLat; // left=west, top=north, right=east, bottom=south
 };
