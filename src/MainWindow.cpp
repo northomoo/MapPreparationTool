@@ -90,8 +90,8 @@ MainWindow::MainWindow(QWidget *parent)
     form->addRow(QString(), m_extentLabelCheck);
 
     m_zoomCombo = new QComboBox(settingsBox);
-    m_zoomCombo->setToolTip(tr("Slippy-map zoom for the selected basemap (sets map zoom)."));
-    form->addRow(tr("Data zoom"), m_zoomCombo);
+    m_zoomCombo->setToolTip(tr("Map view zoom only — does not change download detail."));
+    form->addRow(tr("Zoom Level"), m_zoomCombo);
 
     auto *searchRow = new QWidget(settingsBox);
     auto *searchLayout = new QHBoxLayout(searchRow);
@@ -104,12 +104,23 @@ MainWindow::MainWindow(QWidget *parent)
     searchLayout->addWidget(m_searchBtn);
     form->addRow(tr("Search"), searchRow);
 
+    m_detailLevelCombo = new QComboBox(settingsBox);
+    m_detailLevelCombo->setToolTip(
+        tr("Download DetailLevel: basemap tile zoom used for the export mosaic.\n"
+           "Independent of Zoom Level (map view).\n"
+           "Auto = pick tile zoom from Max size (legacy)."));
+    form->addRow(tr("Download DetailLevel"), m_detailLevelCombo);
+
     m_resolutionCombo = new QComboBox(settingsBox);
-    m_resolutionCombo->addItem(tr("1024 px (longest side)"), 1024);
-    m_resolutionCombo->addItem(tr("2048 px (longest side)"), 2048);
-    m_resolutionCombo->addItem(tr("4096 px (longest side)"), 4096);
+    m_resolutionCombo->addItem(tr("1024 px max longest side"), 1024);
+    m_resolutionCombo->addItem(tr("2048 px max longest side"), 2048);
+    m_resolutionCombo->addItem(tr("4096 px max longest side"), 4096);
     m_resolutionCombo->setCurrentIndex(1);
-    form->addRow(tr("Resolution"), m_resolutionCombo);
+    m_resolutionCombo->setToolTip(
+        tr("Max size (px): longest-side output cap after stitching.\n"
+           "With an explicit DetailLevel, only downscales if mosaic is larger.\n"
+           "With Auto DetailLevel, also drives which tile zoom is chosen."));
+    form->addRow(tr("Max size (px)"), m_resolutionCombo);
 
     m_folderEdit = new QLineEdit(settingsBox);
     m_folderEdit->setText(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
@@ -208,6 +219,8 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::onProjectionChanged);
     connect(m_zoomCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onZoomComboChanged);
+    connect(m_detailLevelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onDetailLevelChanged);
     connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onFormatChanged);
     connect(m_utmCheck, &QCheckBox::toggled, this, &MainWindow::onUtmToggled);
@@ -216,6 +229,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_searchEdit, &QLineEdit::returnPressed, this, &MainWindow::onSearchGo);
     updateProjectionLabel();
     rebuildZoomCombo();
+    rebuildDetailLevelCombo();
     connect(browseBtn, &QPushButton::clicked, this, &MainWindow::browseFolder);
     connect(m_downloadBtn, &QPushButton::clicked, this, &MainWindow::downloadSelection);
     connect(m_exporter, &GeoTiffExporter::progress, this, &MainWindow::onExportProgress);
@@ -331,9 +345,62 @@ void MainWindow::onZoomComboChanged(int index)
         return;
     const int z = m_zoomCombo->itemData(index).toInt();
     m_map->setZoom(z);
-    m_statusLabel->setText(tr("Map zoom set to z%1 (basemap %2). Export still uses longest-side resolution.")
-                               .arg(z)
-                               .arg(Basemap::zoomRangeLabel(m_basemapCombo->currentData().toString())));
+    m_statusLabel->setText(tr("Zoom Level (view) set to z%1. Download DetailLevel is separate.")
+                               .arg(z));
+}
+
+void MainWindow::rebuildDetailLevelCombo()
+{
+    m_updatingDetailCombo = true;
+    const bool hadItems = m_detailLevelCombo->count() > 0;
+    const int prev = hadItems ? selectedDetailZoom() : m_preferredDetailZoom;
+    const bool keepAuto = hadItems && prev < 0;
+    m_detailLevelCombo->clear();
+    m_detailLevelCombo->addItem(tr("Auto (from Max size)"), -1);
+    const QString id = m_basemapCombo->currentData().toString();
+    const int zMin = Basemap::minZoom(id);
+    const int zMax = Basemap::maxZoom(id);
+    for (int z = zMin; z <= zMax; ++z) {
+        QString tip;
+        if (z <= 4)
+            tip = tr("world");
+        else if (z <= 8)
+            tip = tr("region");
+        else if (z <= 12)
+            tip = tr("city");
+        else if (z <= 16)
+            tip = tr("streets");
+        else
+            tip = tr("detail");
+        m_detailLevelCombo->addItem(tr("z%1 — %2").arg(z).arg(tip), z);
+    }
+    int idx = 0;
+    if (keepAuto) {
+        idx = 0;
+    } else {
+        const int want = qBound(zMin, (prev >= 0 ? prev : m_preferredDetailZoom), zMax);
+        m_preferredDetailZoom = want;
+        idx = m_detailLevelCombo->findData(want);
+        if (idx < 0)
+            idx = 0;
+    }
+    m_detailLevelCombo->setCurrentIndex(idx);
+    m_updatingDetailCombo = false;
+}
+
+void MainWindow::onDetailLevelChanged(int index)
+{
+    if (m_updatingDetailCombo || index < 0)
+        return;
+    const int z = m_detailLevelCombo->itemData(index).toInt();
+    if (z >= 0)
+        m_preferredDetailZoom = z;
+    if (z < 0) {
+        m_statusLabel->setText(tr("Download DetailLevel: Auto — tile zoom from Max size (px)."));
+    } else {
+        m_statusLabel->setText(tr("Download DetailLevel: z%1 (export mosaic). Max size remains a pixel cap.")
+                                   .arg(z));
+    }
 }
 
 void MainWindow::onMapZoomChanged(int zoom)
@@ -354,6 +421,7 @@ void MainWindow::onBasemapChanged(int index)
     m_map->setBasemapId(id);
     updateBasemapInfo();
     rebuildZoomCombo();
+    rebuildDetailLevelCombo();
     if (!Basemap::isSupported(id)) {
         m_statusLabel->setText(tr("Basemap \"%1\" is not available.").arg(id));
     } else if (Basemap::isUnofficialGoogle(id)) {
@@ -587,6 +655,13 @@ int MainWindow::selectedLongestSide() const
     return m_resolutionCombo->currentData().toInt();
 }
 
+int MainWindow::selectedDetailZoom() const
+{
+    if (!m_detailLevelCombo || m_detailLevelCombo->count() == 0)
+        return -1;
+    return m_detailLevelCombo->currentData().toInt();
+}
+
 GeoTiffExporter::Format MainWindow::selectedFormat() const
 {
     if (m_formatCombo->currentData().toString() == QLatin1String("cog"))
@@ -631,7 +706,8 @@ void MainWindow::downloadSelection()
                                 selectedLongestSide(),
                                 out,
                                 basemap,
-                                selectedFormat());
+                                selectedFormat(),
+                                selectedDetailZoom());
 }
 
 void MainWindow::onExportProgress(const QString &message)

@@ -38,11 +38,11 @@ Smoke tests:
 ## Usage
 
 1. **Draw rectangle:** left-drag on empty map (**no Shift**). **Ctrl** = square.  
-2. **Pan:** Space+left-drag, middle-drag, or right-drag. **Zoom:** wheel or **Data zoom** dropdown.  
+2. **Pan:** Space+left-drag, middle-drag, or right-drag. **Zoom Level:** wheel or dropdown (view only).  
 3. **Move/resize:** drag selection body / red handles (Ctrl=square).  
 4. **Search:** address (Nominatim) or `lat, lon`.  
-5. Choose basemap / projection; optional UTM zones + km size label.  
-6. Name / filename / resolution / format → **Download selected rectangle**.
+5. Set **Download DetailLevel** (export tile zoom) and optional **Max size (px)** cap.  
+6. Name / filename / format → **Download selected rectangle**.
 
 ### Draw vs pan (UX)
 
@@ -51,16 +51,20 @@ Smoke tests:
 | Left-drag (empty map) | Draw selection |
 | Left-drag (handle / body) | Resize / move |
 | Space+left-drag, MMB, RMB | Pan |
-| Wheel / Data zoom combo | Zoom (basemap min–max) |
+| Wheel / Zoom Level combo | View zoom (basemap min–max) |
 
 ## Search
 
 - **Coordinates:** `53.20456671444715, 8.93752993583253` (lat, lon; spaces OK)  
 - **Address:** OpenStreetMap **Nominatim** (`nominatim.openstreetmap.org`) with identifying User-Agent and ~1 req/s rate limit. Clear dialog if nothing found.
 
-## Resolution
+## Zoom Level vs Download DetailLevel vs Max size
 
-Longest-side targets: **1024 / 2048 / 4096** px. Export picks a slippy zoom, crops the bbox, then scales.
+| Control | Role |
+|---------|------|
+| **Zoom Level** | Map *view* zoom only |
+| **Download DetailLevel** | Tile zoom for the export mosaic (basemap min–max). Default ~z15. **Auto** = derive zoom from Max size (legacy). |
+| **Max size (px)** | Longest-side output **cap** (1024 / 2048 / 4096). With an explicit DetailLevel: downscale only if mosaic exceeds the cap. |
 
 ## Extent in meters
 
@@ -76,7 +80,7 @@ Besides WGS84 corners, the panel shows **width / height / diagonal (m)** via hav
 | Google Terrain | **Unofficial** — zooms **0–15** |
 | Official Google Maps API | Not wired |
 
-**Data zoom** dropdown lists that range and sets the map zoom; export longest-side resolution stays separate.
+**Zoom Level** and **Download DetailLevel** both list that range; view zoom and export mosaic zoom are independent.
 
 ## Map projection
 

@@ -75,14 +75,17 @@ inline bool isValidLonLatRect(const QRectF &r)
 }
 
 // Choose slippy-map zoom so that the longer bbox edge maps to ~targetLongestPx pixels.
-inline int zoomForResolution(const QRectF &lonLatRect, int targetLongestPx)
+inline int zoomForResolution(const QRectF &lonLatRect,
+                             int targetLongestPx,
+                             int zMin = 0,
+                             int zMax = 19)
 {
     const QRectF r = normalizeLonLatRect(lonLatRect);
     if (!isValidLonLatRect(r) || targetLongestPx <= 0)
-        return 2;
+        return qBound(zMin, 2, zMax);
 
-    int best = 2;
-    for (int z = 2; z <= 19; ++z) {
+    int best = qBound(zMin, 2, zMax);
+    for (int z = zMin; z <= zMax; ++z) {
         const QPointF tl = lonLatToWorld(r.left(), r.top(), z);
         const QPointF br = lonLatToWorld(r.right(), r.bottom(), z);
         const double w = std::abs(br.x() - tl.x());

@@ -107,7 +107,8 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
                                       int longestSidePx,
                                       const QString &outputPath,
                                       const QString &basemapId,
-                                      Format format)
+                                      Format format,
+                                      int detailZoom)
 {
     m_rect = TileMath::normalizeLonLatRect(lonLatRect);
     m_longestSide = longestSidePx;
@@ -117,6 +118,7 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
     m_tiles.clear();
     m_pending = 0;
     m_failedTiles = 0;
+    m_capOnly = false;
 
     if (!TileMath::isValidLonLatRect(m_rect)) {
         emit failed(tr("Selection is empty."));
@@ -131,7 +133,14 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
         return;
     }
 
-    m_zoom = TileMath::zoomForResolution(m_rect, m_longestSide);
+    const int zMin = Basemap::minZoom(m_basemapId);
+    const int zMax = Basemap::maxZoom(m_basemapId);
+    if (detailZoom >= 0) {
+        m_zoom = qBound(zMin, detailZoom, zMax);
+        m_capOnly = true; // DetailLevel drives source zoom; longestSide is a max-size cap
+    } else {
+        m_zoom = TileMath::zoomForResolution(m_rect, m_longestSide, zMin, zMax);
+    }
 
     const QPointF tl = TileMath::lonLatToWorld(m_rect.left(), m_rect.top(), m_zoom);
     const QPointF br = TileMath::lonLatToWorld(m_rect.right(), m_rect.bottom(), m_zoom);
@@ -254,7 +263,9 @@ bool GeoTiffExporter::stitchAndWrite()
 
     const int longest = qMax(cropped.width(), cropped.height());
     QImage out = cropped;
-    if (longest != m_longestSide) {
+    const bool needScale = m_capOnly ? (longest > m_longestSide)
+                                     : (longest != m_longestSide && m_longestSide > 0);
+    if (needScale) {
         const double scale = static_cast<double>(m_longestSide) / static_cast<double>(longest);
         out = cropped.scaled(qMax(1, qRound(cropped.width() * scale)),
                              qMax(1, qRound(cropped.height() * scale)),

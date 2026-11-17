@@ -34,6 +34,7 @@ private slots:
     void onGeocodeFinished();
     void onZoomComboChanged(int index);
     void onMapZoomChanged(int zoom);
+    void onDetailLevelChanged(int index);
     void browseFolder();
     void downloadSelection();
     void onExportProgress(const QString &message);
@@ -45,6 +46,7 @@ private:
     void updateBasemapInfo();
     void updateProjectionLabel();
     void rebuildZoomCombo();
+    void rebuildDetailLevelCombo();
     void refreshExportFilename();
     bool tryParseLatLon(const QString &text, double *latOut, double *lonOut) const;
     void jumpToLatLon(double lat, double lon);
@@ -56,6 +58,7 @@ private:
                                       GeoTiffExporter::Format format);
     QString buildOutputPath() const;
     int selectedLongestSide() const;
+    int selectedDetailZoom() const; // -1 = Auto
     GeoTiffExporter::Format selectedFormat() const;
 
     MapWidget *m_map = nullptr;
@@ -67,8 +70,11 @@ private:
     QComboBox *m_basemapCombo = nullptr;
     QComboBox *m_projectionCombo = nullptr;
     QComboBox *m_zoomCombo = nullptr;
+    QComboBox *m_detailLevelCombo = nullptr;
     QComboBox *m_resolutionCombo = nullptr;
     bool m_updatingZoomCombo = false;
+    bool m_updatingDetailCombo = false;
+    int m_preferredDetailZoom = 15;
     QComboBox *m_formatCombo = nullptr;
     QCheckBox *m_utmCheck = nullptr;
     QCheckBox *m_extentLabelCheck = nullptr;
