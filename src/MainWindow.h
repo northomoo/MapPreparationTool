@@ -32,6 +32,8 @@ private slots:
     void onExtentLabelToggled(bool checked);
     void onSearchGo();
     void onGeocodeFinished();
+    void onZoomComboChanged(int index);
+    void onMapZoomChanged(int zoom);
     void browseFolder();
     void downloadSelection();
     void onExportProgress(const QString &message);
@@ -42,6 +44,7 @@ private:
     void updateCoordinateLabels(const QRectF &lonLatRect);
     void updateBasemapInfo();
     void updateProjectionLabel();
+    void rebuildZoomCombo();
     void refreshExportFilename();
     bool tryParseLatLon(const QString &text, double *latOut, double *lonOut) const;
     void jumpToLatLon(double lat, double lon);
@@ -63,7 +66,9 @@ private:
 
     QComboBox *m_basemapCombo = nullptr;
     QComboBox *m_projectionCombo = nullptr;
+    QComboBox *m_zoomCombo = nullptr;
     QComboBox *m_resolutionCombo = nullptr;
+    bool m_updatingZoomCombo = false;
     QComboBox *m_formatCombo = nullptr;
     QCheckBox *m_utmCheck = nullptr;
     QCheckBox *m_extentLabelCheck = nullptr;

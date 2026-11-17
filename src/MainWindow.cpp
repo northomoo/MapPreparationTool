@@ -89,6 +89,10 @@ MainWindow::MainWindow(QWidget *parent)
     m_extentLabelCheck->setToolTip(tr("Draw width × height (rounded km) next to the selection."));
     form->addRow(QString(), m_extentLabelCheck);
 
+    m_zoomCombo = new QComboBox(settingsBox);
+    m_zoomCombo->setToolTip(tr("Slippy-map zoom for the selected basemap (sets map zoom)."));
+    form->addRow(tr("Data zoom"), m_zoomCombo);
+
     auto *searchRow = new QWidget(settingsBox);
     auto *searchLayout = new QHBoxLayout(searchRow);
     searchLayout->setContentsMargins(0, 0, 0, 0);
@@ -184,7 +188,7 @@ MainWindow::MainWindow(QWidget *parent)
     rightLayout->addWidget(m_progress);
 
     m_statusLabel = new QLabel(
-        tr("RMB/Shift+LMB select (Ctrl=square); drag inside to move; handles resize (Ctrl=square)."),
+        tr("LMB drag draws rectangle; Space/MMB/RMB pans; handles resize; Ctrl=square."),
         right);
     m_statusLabel->setWordWrap(true);
     rightLayout->addWidget(m_statusLabel);
@@ -197,10 +201,13 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(m_map, &MapWidget::selectionChanged, this, &MainWindow::onSelectionChanged);
     connect(m_map, &MapWidget::projectionChanged, this, &MainWindow::onMapProjectionChanged);
+    connect(m_map, &MapWidget::zoomChanged, this, &MainWindow::onMapZoomChanged);
     connect(m_basemapCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onBasemapChanged);
     connect(m_projectionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onProjectionChanged);
+    connect(m_zoomCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onZoomComboChanged);
     connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onFormatChanged);
     connect(m_utmCheck, &QCheckBox::toggled, this, &MainWindow::onUtmToggled);
@@ -208,6 +215,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_searchBtn, &QPushButton::clicked, this, &MainWindow::onSearchGo);
     connect(m_searchEdit, &QLineEdit::returnPressed, this, &MainWindow::onSearchGo);
     updateProjectionLabel();
+    rebuildZoomCombo();
     connect(browseBtn, &QPushButton::clicked, this, &MainWindow::browseFolder);
     connect(m_downloadBtn, &QPushButton::clicked, this, &MainWindow::downloadSelection);
     connect(m_exporter, &GeoTiffExporter::progress, this, &MainWindow::onExportProgress);
@@ -288,19 +296,73 @@ void MainWindow::updateProjectionLabel()
     m_projectionLabel->setText(m_map->projectionStatusText());
 }
 
+void MainWindow::rebuildZoomCombo()
+{
+    m_updatingZoomCombo = true;
+    m_zoomCombo->clear();
+    const QString id = m_basemapCombo->currentData().toString();
+    const int zMin = Basemap::minZoom(id);
+    const int zMax = Basemap::maxZoom(id);
+    for (int z = zMin; z <= zMax; ++z) {
+        QString tip;
+        if (z <= 4)
+            tip = tr("world / continent");
+        else if (z <= 8)
+            tip = tr("country / region");
+        else if (z <= 12)
+            tip = tr("city / area");
+        else if (z <= 16)
+            tip = tr("streets / neighborhood");
+        else
+            tip = tr("building / detail");
+        m_zoomCombo->addItem(tr("z%1 — %2").arg(z).arg(tip), z);
+    }
+    int cur = m_map->zoom();
+    cur = qBound(zMin, cur, zMax);
+    const int idx = m_zoomCombo->findData(cur);
+    if (idx >= 0)
+        m_zoomCombo->setCurrentIndex(idx);
+    m_updatingZoomCombo = false;
+}
+
+void MainWindow::onZoomComboChanged(int index)
+{
+    if (m_updatingZoomCombo || index < 0)
+        return;
+    const int z = m_zoomCombo->itemData(index).toInt();
+    m_map->setZoom(z);
+    m_statusLabel->setText(tr("Map zoom set to z%1 (basemap %2). Export still uses longest-side resolution.")
+                               .arg(z)
+                               .arg(Basemap::zoomRangeLabel(m_basemapCombo->currentData().toString())));
+}
+
+void MainWindow::onMapZoomChanged(int zoom)
+{
+    if (m_updatingZoomCombo)
+        return;
+    const int idx = m_zoomCombo->findData(zoom);
+    if (idx >= 0 && idx != m_zoomCombo->currentIndex()) {
+        m_updatingZoomCombo = true;
+        m_zoomCombo->setCurrentIndex(idx);
+        m_updatingZoomCombo = false;
+    }
+}
+
 void MainWindow::onBasemapChanged(int index)
 {
     const QString id = m_basemapCombo->itemData(index).toString();
     m_map->setBasemapId(id);
     updateBasemapInfo();
+    rebuildZoomCombo();
     if (!Basemap::isSupported(id)) {
         m_statusLabel->setText(tr("Basemap \"%1\" is not available.").arg(id));
     } else if (Basemap::isUnofficialGoogle(id)) {
         m_statusLabel->setText(
-            tr("%1 active — unofficial tile URL (no API key); may break / ToS. Prefer licensed sources.")
-                .arg(Basemap::displayName(id)));
+            tr("%1 active — unofficial tile URL (no API key); may break / ToS. Prefer licensed sources. Zooms %2.")
+                .arg(Basemap::displayName(id), Basemap::zoomRangeLabel(id)));
     } else {
-        m_statusLabel->setText(tr("%1 basemap active.").arg(Basemap::displayName(id)));
+        m_statusLabel->setText(tr("%1 basemap active. Zooms %2.")
+                                   .arg(Basemap::displayName(id), Basemap::zoomRangeLabel(id)));
     }
 }
 

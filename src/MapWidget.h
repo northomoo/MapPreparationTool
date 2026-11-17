@@ -37,12 +37,18 @@ public:
     bool showExtentLabel() const { return m_showExtentLabel; }
     void setProjectionMode(ProjectionMode mode);
 
+    int zoom() const { return m_zoom; }
+    void setZoom(int zoom); // clamped to current basemap min/max
+    int basemapMinZoom() const;
+    int basemapMaxZoom() const;
+
     // Pan/zoom map to WGS84 point (lon, lat). Optional zoom override (>=0).
     void goToLonLat(double lonDeg, double latDeg, int zoom = -1);
 
 signals:
     void selectionChanged(const QRectF &lonLatRect); // empty = cleared
     void projectionChanged();
+    void zoomChanged(int zoom);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -52,6 +58,8 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
 
 private:
     enum class DragMode { None, Pan, Select, Resize, Move };
@@ -116,4 +124,5 @@ private:
 
     bool m_mouseOnMap = false;
     QPointF m_mouseLonLat; // lon, lat
+    bool m_spaceDown = false; // Space+LMB pans instead of drawing
 };

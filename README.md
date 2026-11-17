@@ -37,12 +37,21 @@ Smoke tests:
 
 ## Usage
 
-1. **Pan:** left-drag · **Zoom:** wheel · **Select:** right-drag (or Shift+left-drag) — red rectangle  
-2. **Search:** address (Nominatim/OSM) or `lat, lon` — pans/zooms the map  
-3. Choose **basemap** / projection; optional UTM zones + **size label on rectangle (km)**  
-4. Enter a **Name**; **Filename** auto-fills with timestamp + format tag  
-5. Set resolution / folder / format (GeoTIFF or COG)  
-6. **Download selected rectangle** — only the selected bbox is fetched
+1. **Draw rectangle:** left-drag on empty map (**no Shift**). **Ctrl** = square.  
+2. **Pan:** Space+left-drag, middle-drag, or right-drag. **Zoom:** wheel or **Data zoom** dropdown.  
+3. **Move/resize:** drag selection body / red handles (Ctrl=square).  
+4. **Search:** address (Nominatim) or `lat, lon`.  
+5. Choose basemap / projection; optional UTM zones + km size label.  
+6. Name / filename / resolution / format → **Download selected rectangle**.
+
+### Draw vs pan (UX)
+
+| Input | Action |
+|--------|--------|
+| Left-drag (empty map) | Draw selection |
+| Left-drag (handle / body) | Resize / move |
+| Space+left-drag, MMB, RMB | Pan |
+| Wheel / Data zoom combo | Zoom (basemap min–max) |
 
 ## Search
 
@@ -61,10 +70,13 @@ Besides WGS84 corners, the panel shows **width / height / diagonal (m)** via hav
 
 | Id | Status |
 |----|--------|
-| OpenStreetMap | Working (`tile.openstreetmap.org`) |
-| Esri World Imagery | Working — attribution on map |
-| Google Satellite / Terrain | **Unofficial** `mt*.google.com/vt/lyrs=s\|p` (no API key). Smoke-tested; may rate-limit, break, or violate ToS — labeled in UI; prefer Google Maps Platform for production |
+| OpenStreetMap | Working — zooms **0–19** |
+| Esri World Imagery | Working — zooms **0–19** |
+| Google Satellite | **Unofficial** — zooms **0–20** (may break / ToS) |
+| Google Terrain | **Unofficial** — zooms **0–15** |
 | Official Google Maps API | Not wired |
+
+**Data zoom** dropdown lists that range and sets the map zoom; export longest-side resolution stays separate.
 
 ## Map projection
 

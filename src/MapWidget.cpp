@@ -6,6 +6,7 @@
 #include <QEvent>
 #include <QFontMetrics>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QNetworkRequest>
 #include <QPainter>
@@ -21,7 +22,7 @@ MapWidget::MapWidget(QWidget *parent)
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(400, 300);
-    setCursor(Qt::OpenHandCursor);
+    setCursor(Qt::CrossCursor);
     updateFocusUtmFromView();
 }
 
@@ -40,10 +41,42 @@ void MapWidget::setBasemapId(const QString &id)
     if (m_basemapId == id)
         return;
     m_basemapId = id;
+    const int zMin = basemapMinZoom();
+    const int zMax = basemapMaxZoom();
+    if (m_zoom < zMin || m_zoom > zMax) {
+        m_zoom = qBound(zMin, m_zoom, zMax);
+        emit zoomChanged(m_zoom);
+    }
     m_tiles.clear();
     m_inflight.clear();
     update();
     requestVisibleTiles();
+}
+
+int MapWidget::basemapMinZoom() const
+{
+    return Basemap::minZoom(m_basemapId);
+}
+
+int MapWidget::basemapMaxZoom() const
+{
+    return Basemap::maxZoom(m_basemapId);
+}
+
+void MapWidget::setZoom(int zoom)
+{
+    const int z = qBound(basemapMinZoom(), zoom, basemapMaxZoom());
+    if (z == m_zoom)
+        return;
+    m_zoom = z;
+    m_tiles.clear();
+    m_inflight.clear();
+    updateFocusUtmFromView();
+    if (m_projectionMode == ProjectionMode::UtmFocus)
+        emit projectionChanged();
+    emit zoomChanged(m_zoom);
+    requestVisibleTiles();
+    update();
 }
 
 void MapWidget::setShowUtmZones(bool show)
@@ -65,10 +98,17 @@ void MapWidget::setShowExtentLabel(bool show)
 void MapWidget::goToLonLat(double lonDeg, double latDeg, int zoom)
 {
     m_centerLonLat = QPointF(lonDeg, TileMath::clampLat(latDeg));
-    if (zoom >= 2 && zoom <= 19)
-        m_zoom = zoom;
+    const int zMin = basemapMinZoom();
+    const int zMax = basemapMaxZoom();
+    int newZoom = m_zoom;
+    if (zoom >= 0)
+        newZoom = qBound(zMin, zoom, zMax);
     else if (m_zoom < 12)
-        m_zoom = 14; // sensible default when jumping to an address/point
+        newZoom = qBound(zMin, 14, zMax);
+    if (newZoom != m_zoom) {
+        m_zoom = newZoom;
+        emit zoomChanged(m_zoom);
+    }
     m_tiles.clear();
     m_inflight.clear();
     updateFocusUtmFromView();
@@ -711,7 +751,7 @@ void MapWidget::paintEvent(QPaintEvent *)
 
     p.setPen(QColor(220, 220, 220));
     p.drawText(8, 18,
-               tr("LMB pan/move  |  Handles resize (Ctrl=square)  |  RMB select (Ctrl=square)  |  Wheel zoom (%1)")
+               tr("LMB drag: draw  |  Space/MMB/RMB: pan  |  Handles/body: resize/move  |  Ctrl: square  |  Wheel: zoom (z%1)")
                    .arg(m_zoom));
 
     if (Basemap::isSupported(m_basemapId)) {
@@ -734,10 +774,15 @@ void MapWidget::resizeEvent(QResizeEvent *event)
 void MapWidget::wheelEvent(QWheelEvent *event)
 {
     const QPointF before = screenToLonLat(event->position().toPoint());
+    const int oldZoom = m_zoom;
     if (event->angleDelta().y() > 0)
-        m_zoom = qMin(19, m_zoom + 1);
+        m_zoom = qMin(basemapMaxZoom(), m_zoom + 1);
     else
-        m_zoom = qMax(2, m_zoom - 1);
+        m_zoom = qMax(basemapMinZoom(), m_zoom - 1);
+    if (m_zoom == oldZoom) {
+        event->accept();
+        return;
+    }
 
     const QPointF afterWorld = TileMath::lonLatToWorld(before.x(), before.y(), m_zoom);
     const QPointF screen = event->position();
@@ -751,9 +796,41 @@ void MapWidget::wheelEvent(QWheelEvent *event)
     updateFocusUtmFromView();
     if (m_projectionMode == ProjectionMode::UtmFocus)
         emit projectionChanged();
+    emit zoomChanged(m_zoom);
     requestVisibleTiles();
     update();
     event->accept();
+}
+
+void MapWidget::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
+        m_spaceDown = true;
+        if (m_dragMode == DragMode::None)
+            setCursor(Qt::OpenHandCursor);
+        event->accept();
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
+void MapWidget::keyReleaseEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
+        m_spaceDown = false;
+        if (m_dragMode == DragMode::None) {
+            const Handle hover = hitTestHandle(mapFromGlobal(QCursor::pos()));
+            if (hover != Handle::None)
+                setCursor(cursorForHandle(hover));
+            else if (hitTestSelectionBody(mapFromGlobal(QCursor::pos())))
+                setCursor(Qt::SizeAllCursor);
+            else
+                setCursor(Qt::CrossCursor);
+        }
+        event->accept();
+        return;
+    }
+    QWidget::keyReleaseEvent(event);
 }
 
 void MapWidget::mousePressEvent(QMouseEvent *event)
@@ -762,7 +839,12 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
     m_mouseOnMap = true;
     m_mouseLonLat = screenToLonLat(event->pos());
 
-    if (event->button() == Qt::LeftButton) {
+    // Pan: middle, right, or Space+left (so left alone can draw).
+    const bool panGesture = (event->button() == Qt::MiddleButton)
+                            || (event->button() == Qt::RightButton)
+                            || (event->button() == Qt::LeftButton && m_spaceDown);
+
+    if (event->button() == Qt::LeftButton && !m_spaceDown) {
         const Handle h = hitTestHandle(event->pos());
         if (h != Handle::None) {
             m_dragMode = DragMode::Resize;
@@ -770,22 +852,22 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
             setCursor(cursorForHandle(h));
             return;
         }
-        if (hitTestSelectionBody(event->pos()) && !(event->modifiers() & Qt::ShiftModifier)) {
+        if (hitTestSelectionBody(event->pos())) {
             m_dragMode = DragMode::Move;
             m_moveLastLonLat = m_mouseLonLat;
             setCursor(Qt::SizeAllCursor);
             return;
         }
-    }
-
-    if (event->button() == Qt::RightButton ||
-        (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ShiftModifier))) {
+        // Empty map: left-drag draws a new rectangle (no Shift required).
         m_dragMode = DragMode::Select;
         m_activeHandle = Handle::None;
         m_selectStart = event->pos();
         m_selectCurrent = event->pos();
         setCursor(Qt::CrossCursor);
-    } else if (event->button() == Qt::LeftButton) {
+        return;
+    }
+
+    if (panGesture) {
         m_dragMode = DragMode::Pan;
         m_activeHandle = Handle::None;
         setCursor(Qt::ClosedHandCursor);
@@ -839,14 +921,19 @@ void MapWidget::mouseMoveEvent(QMouseEvent *event)
     const Handle hover = hitTestHandle(event->pos());
     if (hover != m_hoverHandle) {
         m_hoverHandle = hover;
-        if (hover != Handle::None)
+        if (m_spaceDown)
+            setCursor(Qt::OpenHandCursor);
+        else if (hover != Handle::None)
             setCursor(cursorForHandle(hover));
         else if (hitTestSelectionBody(event->pos()))
             setCursor(Qt::SizeAllCursor);
         else
+            setCursor(Qt::CrossCursor);
+    } else if (hover == Handle::None && m_dragMode == DragMode::None) {
+        if (m_spaceDown)
             setCursor(Qt::OpenHandCursor);
-    } else if (hover == Handle::None) {
-        setCursor(hitTestSelectionBody(event->pos()) ? Qt::SizeAllCursor : Qt::OpenHandCursor);
+        else
+            setCursor(hitTestSelectionBody(event->pos()) ? Qt::SizeAllCursor : Qt::CrossCursor);
     }
     update();
 }
@@ -879,8 +966,7 @@ void MapWidget::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
 
-    if (m_dragMode == DragMode::Select &&
-        (event->button() == Qt::RightButton || event->button() == Qt::LeftButton)) {
+    if (m_dragMode == DragMode::Select && event->button() == Qt::LeftButton) {
         m_selectCurrent = event->pos();
         QRect screenRect = QRect(m_selectStart, m_selectCurrent).normalized();
         if (event->modifiers() & Qt::ControlModifier) {
@@ -910,6 +996,13 @@ void MapWidget::mouseReleaseEvent(QMouseEvent *event)
 
     m_dragMode = DragMode::None;
     m_activeHandle = Handle::None;
-    setCursor(Qt::OpenHandCursor);
+    if (m_spaceDown)
+        setCursor(Qt::OpenHandCursor);
+    else if (hitTestHandle(event->pos()) != Handle::None)
+        setCursor(cursorForHandle(hitTestHandle(event->pos())));
+    else if (hitTestSelectionBody(event->pos()))
+        setCursor(Qt::SizeAllCursor);
+    else
+        setCursor(Qt::CrossCursor);
     update();
 }

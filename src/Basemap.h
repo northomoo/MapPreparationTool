@@ -100,10 +100,34 @@ inline QString resolutionHints(const QString &id)
         "Street-level detail typically z15–18; keep bbox modest (≤256 tiles).");
 }
 
+inline int minZoom(const QString &id)
+{
+    Q_UNUSED(id);
+    return 0;
+}
+
+inline int maxZoom(const QString &id)
+{
+    // Practical slippy maxima for each source.
+    if (id == QLatin1String("google_sat"))
+        return 20;
+    if (id == QLatin1String("google_terrain"))
+        return 15; // terrain detail falls off; keep modest max
+    if (id == QLatin1String("esri"))
+        return 19;
+    // OSM
+    return 19;
+}
+
+inline QString zoomRangeLabel(const QString &id)
+{
+    return QStringLiteral("z%1–z%2").arg(minZoom(id)).arg(maxZoom(id));
+}
+
 inline QString infoBlock(const QString &id)
 {
-    return QStringLiteral("%1\n\n%2\n\n%3")
-        .arg(displayName(id), attribution(id), resolutionHints(id));
+    return QStringLiteral("%1\n\n%2\n\nZoom levels: %3\n\n%4")
+        .arg(displayName(id), attribution(id), zoomRangeLabel(id), resolutionHints(id));
 }
 
 inline QString userAgent()
