@@ -1,0 +1,8 @@
+build/
+cmake-build-*/
+*.user
+*.autosave
+.DS_Store
+Thumbs.db
+CMakeLists.txt.user
+exports/
