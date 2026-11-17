@@ -33,7 +33,12 @@ public:
     void setBasemapId(const QString &id);
     void setShowUtmZones(bool show);
     bool showUtmZones() const { return m_showUtmZones; }
+    void setShowExtentLabel(bool show);
+    bool showExtentLabel() const { return m_showExtentLabel; }
     void setProjectionMode(ProjectionMode mode);
+
+    // Pan/zoom map to WGS84 point (lon, lat). Optional zoom override (>=0).
+    void goToLonLat(double lonDeg, double latDeg, int zoom = -1);
 
 signals:
     void selectionChanged(const QRectF &lonLatRect); // empty = cleared
@@ -78,8 +83,10 @@ private:
     void drawUtmFocusGrid(QPainter &p) const;
     void drawMouseHud(QPainter &p) const;
     void drawSelection(QPainter &p) const;
+    void drawExtentLabel(QPainter &p, const QRect &selScreen) const;
     void drawProjectionBadge(QPainter &p) const;
     static QString tileKey(int z, int x, int y);
+    static QString formatExtentKm(double widthM, double heightM);
 
     static constexpr int kHandleSize = 10;
     static constexpr int kHandleHitSlop = 6;
@@ -92,6 +99,7 @@ private:
     QPointF m_centerLonLat{-20.0, 30.0}; // lon, lat
     QString m_basemapId = QStringLiteral("osm");
     bool m_showUtmZones = false;
+    bool m_showExtentLabel = true;
     ProjectionMode m_projectionMode = ProjectionMode::WebMercator;
     int m_focusUtmZone = 33;
     bool m_focusUtmNorthern = true;

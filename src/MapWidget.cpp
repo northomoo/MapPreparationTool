@@ -54,6 +54,55 @@ void MapWidget::setShowUtmZones(bool show)
     update();
 }
 
+void MapWidget::setShowExtentLabel(bool show)
+{
+    if (m_showExtentLabel == show)
+        return;
+    m_showExtentLabel = show;
+    update();
+}
+
+void MapWidget::goToLonLat(double lonDeg, double latDeg, int zoom)
+{
+    m_centerLonLat = QPointF(lonDeg, TileMath::clampLat(latDeg));
+    if (zoom >= 2 && zoom <= 19)
+        m_zoom = zoom;
+    else if (m_zoom < 12)
+        m_zoom = 14; // sensible default when jumping to an address/point
+    m_tiles.clear();
+    m_inflight.clear();
+    updateFocusUtmFromView();
+    if (m_projectionMode == ProjectionMode::UtmFocus)
+        emit projectionChanged();
+    requestVisibleTiles();
+    update();
+}
+
+QString MapWidget::formatExtentKm(double widthM, double heightM)
+{
+    auto roundKm = [](double m) -> QString {
+        const double km = m / 1000.0;
+        if (km >= 100.0)
+            return QString::number(qRound(km));
+        if (km >= 10.0)
+            return QString::number(km, 'f', 1);
+        if (km >= 1.0)
+            return QString::number(km, 'f', 2);
+        // Sub-km: show as 0.xx km still, or meters if tiny
+        if (m < 100.0)
+            return QStringLiteral("%1 m").arg(qRound(m));
+        return QString::number(km, 'f', 2);
+    };
+    const QString w = roundKm(widthM);
+    const QString h = roundKm(heightM);
+    // Prefer "W × H km" when both are km-style; if either used meters, keep units per part.
+    const bool wIsM = w.endsWith(QLatin1String(" m"));
+    const bool hIsM = h.endsWith(QLatin1String(" m"));
+    if (!wIsM && !hIsM)
+        return QStringLiteral("%1 × %2 km").arg(w, h);
+    return QStringLiteral("%1 × %2").arg(w, h);
+}
+
 void MapWidget::setProjectionMode(ProjectionMode mode)
 {
     if (m_projectionMode == mode)
@@ -376,6 +425,9 @@ void MapWidget::drawSelection(QPainter &p) const
     p.drawLine(c.x() - 8, c.y(), c.x() + 8, c.y());
     p.drawLine(c.x(), c.y() - 8, c.x(), c.y() + 8);
 
+    if (m_showExtentLabel)
+        drawExtentLabel(p, selScreen);
+
     if (m_hasSelection && m_dragMode != DragMode::Select) {
         static const Handle all[] = {
             Handle::NW, Handle::N, Handle::NE, Handle::E,
@@ -389,6 +441,47 @@ void MapWidget::drawSelection(QPainter &p) const
             p.drawRect(hr);
         }
     }
+}
+
+void MapWidget::drawExtentLabel(QPainter &p, const QRect &selScreen) const
+{
+    // Prefer committed geographic selection; while creating, derive from screen rect.
+    QRectF lonLat;
+    if (m_hasSelection && m_dragMode != DragMode::Select) {
+        lonLat = m_selectionLonLat;
+    } else {
+        const QPointF a = screenToLonLat(selScreen.topLeft());
+        const QPointF b = screenToLonLat(selScreen.bottomRight());
+        lonLat = QRectF(QPointF(qMin(a.x(), b.x()), qMax(a.y(), b.y())),
+                        QPointF(qMax(a.x(), b.x()), qMin(a.y(), b.y())));
+    }
+    if (!TileMath::isValidLonLatRect(lonLat))
+        return;
+
+    const TileMath::ExtentMeters ext = TileMath::extentMeters(lonLat);
+    const QString text = formatExtentKm(ext.widthM, ext.heightM);
+
+    QFont font = p.font();
+    font.setBold(true);
+    font.setPointSize(9);
+    p.setFont(font);
+    const QFontMetrics fm(font);
+    const QSize ts = fm.size(0, text);
+    const int pad = 5;
+    QRect box(0, 0, ts.width() + pad * 2, ts.height() + pad);
+    box.moveCenter(QPoint(selScreen.center().x(), selScreen.top() - box.height() / 2 - 6));
+    if (box.top() < 2)
+        box.moveTop(selScreen.top() + 8);
+    if (box.left() < 2)
+        box.moveLeft(2);
+    if (box.right() > width() - 2)
+        box.moveRight(width() - 2);
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 170));
+    p.drawRoundedRect(box, 3, 3);
+    p.setPen(QColor(255, 230, 180));
+    p.drawText(box, Qt::AlignCenter, text);
 }
 
 void MapWidget::drawUtmOverlay(QPainter &p) const

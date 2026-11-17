@@ -38,11 +38,16 @@ Smoke tests:
 ## Usage
 
 1. **Pan:** left-drag · **Zoom:** wheel · **Select:** right-drag (or Shift+left-drag) — red rectangle  
-2. Choose **basemap** (OpenStreetMap or Esri World Imagery)  
-3. Optional: **Show UTM zones** overlay  
-4. Enter a **Name**; **Filename** auto-fills as `YYYY-MM-DD-HH-MM-SS_<NAME>.tif` (local time; name sanitized)  
+2. **Search:** address (Nominatim/OSM) or `lat, lon` — pans/zooms the map  
+3. Choose **basemap** / projection; optional UTM zones + **size label on rectangle (km)**  
+4. Enter a **Name**; **Filename** auto-fills with timestamp + format tag  
 5. Set resolution / folder / format (GeoTIFF or COG)  
-6. **Download selected rectangle** — only the selected bbox is fetched (not the whole viewport)
+6. **Download selected rectangle** — only the selected bbox is fetched
+
+## Search
+
+- **Coordinates:** `53.20456671444715, 8.93752993583253` (lat, lon; spaces OK)  
+- **Address:** OpenStreetMap **Nominatim** (`nominatim.openstreetmap.org`) with identifying User-Agent and ~1 req/s rate limit. Clear dialog if nothing found.
 
 ## Resolution
 

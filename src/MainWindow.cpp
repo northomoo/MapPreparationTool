@@ -12,9 +12,15 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -22,12 +28,18 @@
 #include <QSplitter>
 #include <QStandardItemModel>
 #include <QStandardPaths>
+#include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
+#include <cmath>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_exporter(new GeoTiffExporter(this))
+    , m_searchNam(new QNetworkAccessManager(this))
 {
+    m_lastNominatimAt.invalidate();
     setWindowTitle(tr("MapPreparationTool"));
     resize(1320, 820);
 
@@ -71,6 +83,22 @@ MainWindow::MainWindow(QWidget *parent)
     m_utmCheck = new QCheckBox(tr("Show UTM zones"), settingsBox);
     m_utmCheck->setToolTip(tr("Overlay standard 6° UTM zone boundaries and labels (N/S)."));
     form->addRow(QString(), m_utmCheck);
+
+    m_extentLabelCheck = new QCheckBox(tr("Show size label on rectangle (km)"), settingsBox);
+    m_extentLabelCheck->setChecked(true);
+    m_extentLabelCheck->setToolTip(tr("Draw width × height (rounded km) next to the selection."));
+    form->addRow(QString(), m_extentLabelCheck);
+
+    auto *searchRow = new QWidget(settingsBox);
+    auto *searchLayout = new QHBoxLayout(searchRow);
+    searchLayout->setContentsMargins(0, 0, 0, 0);
+    m_searchEdit = new QLineEdit(searchRow);
+    m_searchEdit->setPlaceholderText(tr("Address or lat, lon  (e.g. 53.20, 8.94)"));
+    m_searchBtn = new QPushButton(tr("Go"), searchRow);
+    m_searchBtn->setFixedWidth(40);
+    searchLayout->addWidget(m_searchEdit);
+    searchLayout->addWidget(m_searchBtn);
+    form->addRow(tr("Search"), searchRow);
 
     m_resolutionCombo = new QComboBox(settingsBox);
     m_resolutionCombo->addItem(tr("1024 px (longest side)"), 1024);
@@ -176,6 +204,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onFormatChanged);
     connect(m_utmCheck, &QCheckBox::toggled, this, &MainWindow::onUtmToggled);
+    connect(m_extentLabelCheck, &QCheckBox::toggled, this, &MainWindow::onExtentLabelToggled);
+    connect(m_searchBtn, &QPushButton::clicked, this, &MainWindow::onSearchGo);
+    connect(m_searchEdit, &QLineEdit::returnPressed, this, &MainWindow::onSearchGo);
     updateProjectionLabel();
     connect(browseBtn, &QPushButton::clicked, this, &MainWindow::browseFolder);
     connect(m_downloadBtn, &QPushButton::clicked, this, &MainWindow::downloadSelection);
@@ -298,6 +329,136 @@ void MainWindow::onUtmToggled(bool checked)
     m_statusLabel->setText(checked ? tr("UTM zone overlay on.") : tr("UTM zone overlay off."));
 }
 
+void MainWindow::onExtentLabelToggled(bool checked)
+{
+    m_map->setShowExtentLabel(checked);
+}
+
+bool MainWindow::tryParseLatLon(const QString &text, double *latOut, double *lonOut) const
+{
+    // Accept "lat, lon" with optional spaces; also "lat lon".
+    QString t = text.trimmed();
+    t.replace(QLatin1Char(';'), QLatin1Char(','));
+    static const QRegularExpression re(
+        QStringLiteral(R"(^\s*([+-]?\d+(?:\.\d+)?)\s*[, ]\s*([+-]?\d+(?:\.\d+)?)\s*$)"));
+    const QRegularExpressionMatch m = re.match(t);
+    if (!m.hasMatch())
+        return false;
+    bool ok1 = false, ok2 = false;
+    const double a = m.captured(1).toDouble(&ok1);
+    const double b = m.captured(2).toDouble(&ok2);
+    if (!ok1 || !ok2)
+        return false;
+    // Heuristic: first value is lat if |lat|<=90 and |lon|<=180.
+    if (std::abs(a) <= 90.0 && std::abs(b) <= 180.0) {
+        *latOut = a;
+        *lonOut = b;
+        return true;
+    }
+    // Swapped order fallback if clearly lon,lat
+    if (std::abs(b) <= 90.0 && std::abs(a) <= 180.0) {
+        *latOut = b;
+        *lonOut = a;
+        return true;
+    }
+    return false;
+}
+
+void MainWindow::jumpToLatLon(double lat, double lon)
+{
+    m_map->goToLonLat(lon, lat, 14);
+    m_statusLabel->setText(tr("Centered on lat %1, lon %2")
+                               .arg(QString::number(lat, 'f', 6), QString::number(lon, 'f', 6)));
+}
+
+void MainWindow::onSearchGo()
+{
+    const QString q = m_searchEdit->text().trimmed();
+    if (q.isEmpty()) {
+        QMessageBox::information(this, tr("Search"),
+                                 tr("Enter an address or coordinates as lat, lon."));
+        return;
+    }
+
+    double lat = 0, lon = 0;
+    if (tryParseLatLon(q, &lat, &lon)) {
+        jumpToLatLon(lat, lon);
+        return;
+    }
+
+    startNominatimSearch(q);
+}
+
+void MainWindow::startNominatimSearch(const QString &query)
+{
+    // Nominatim usage policy: identify app + max ~1 req/s.
+    constexpr qint64 kMinIntervalMs = 1100;
+    if (m_lastNominatimAt.isValid() && m_lastNominatimAt.elapsed() < kMinIntervalMs) {
+        const int waitMs = static_cast<int>(kMinIntervalMs - m_lastNominatimAt.elapsed());
+        m_statusLabel->setText(tr("Waiting %1 ms (Nominatim rate limit)…").arg(waitMs));
+        QTimer::singleShot(waitMs, this, [this, query]() { startNominatimSearch(query); });
+        return;
+    }
+
+    if (m_geocodeReply) {
+        m_geocodeReply->abort();
+        m_geocodeReply->deleteLater();
+        m_geocodeReply = nullptr;
+    }
+
+    QUrl url(QStringLiteral("https://nominatim.openstreetmap.org/search"));
+    QUrlQuery uq;
+    uq.addQueryItem(QStringLiteral("q"), query);
+    uq.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    uq.addQueryItem(QStringLiteral("limit"), QStringLiteral("1"));
+    url.setQuery(uq);
+
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+                  QStringLiteral("MapPreparationTool/0.4 (local Qt app; contact: local-dev)"));
+    req.setRawHeader("Accept", "application/json");
+
+    m_statusLabel->setText(tr("Searching Nominatim for “%1”…").arg(query));
+    m_searchBtn->setEnabled(false);
+    m_lastNominatimAt.start();
+    m_geocodeReply = m_searchNam->get(req);
+    connect(m_geocodeReply, &QNetworkReply::finished, this, &MainWindow::onGeocodeFinished);
+}
+
+void MainWindow::onGeocodeFinished()
+{
+    QNetworkReply *reply = m_geocodeReply;
+    m_geocodeReply = nullptr;
+    m_searchBtn->setEnabled(true);
+    if (!reply) {
+        return;
+    }
+    reply->deleteLater();
+
+    if (reply->error() != QNetworkReply::NoError) {
+        const QString err = reply->errorString();
+        m_statusLabel->setText(tr("Geocode failed: %1").arg(err));
+        QMessageBox::warning(this, tr("Search"), tr("Geocoding failed:\n%1").arg(err));
+        return;
+    }
+
+    const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+    if (!doc.isArray() || doc.array().isEmpty()) {
+        m_statusLabel->setText(tr("No results for that address."));
+        QMessageBox::information(this, tr("Search"),
+                                 tr("Nothing found for:\n%1").arg(m_searchEdit->text().trimmed()));
+        return;
+    }
+
+    const QJsonObject obj = doc.array().at(0).toObject();
+    const double lat = obj.value(QStringLiteral("lat")).toString().toDouble();
+    const double lon = obj.value(QStringLiteral("lon")).toString().toDouble();
+    const QString display = obj.value(QStringLiteral("display_name")).toString();
+    jumpToLatLon(lat, lon);
+    if (!display.isEmpty())
+        m_statusLabel->setText(tr("Found: %1").arg(display));
+}
+
 void MainWindow::browseFolder()
 {
     const QString dir = QFileDialog::getExistingDirectory(this, tr("Target folder"), m_folderEdit->text());
@@ -381,8 +542,7 @@ void MainWindow::downloadSelection()
     }
     const QString basemap = m_basemapCombo->currentData().toString();
     if (!Basemap::isSupported(basemap)) {
-        QMessageBox::warning(this, tr("Basemap"),
-                             tr("Only OpenStreetMap and Esri World Imagery downloads are implemented."));
+        QMessageBox::warning(this, tr("Basemap"), tr("Selected basemap is not available for download."));
         return;
     }
     const QString fmt = m_formatCombo->currentData().toString();

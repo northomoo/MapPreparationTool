@@ -3,6 +3,7 @@
 #include "GeoTiffExporter.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QMainWindow>
 
 class MapWidget;
@@ -12,6 +13,8 @@ class QLineEdit;
 class QLabel;
 class QPushButton;
 class QProgressBar;
+class QNetworkAccessManager;
+class QNetworkReply;
 
 class MainWindow : public QMainWindow
 {
@@ -26,6 +29,9 @@ private slots:
     void onProjectionChanged(int index);
     void onMapProjectionChanged();
     void onUtmToggled(bool checked);
+    void onExtentLabelToggled(bool checked);
+    void onSearchGo();
+    void onGeocodeFinished();
     void browseFolder();
     void downloadSelection();
     void onExportProgress(const QString &message);
@@ -37,6 +43,9 @@ private:
     void updateBasemapInfo();
     void updateProjectionLabel();
     void refreshExportFilename();
+    bool tryParseLatLon(const QString &text, double *latOut, double *lonOut) const;
+    void jumpToLatLon(double lat, double lon);
+    void startNominatimSearch(const QString &query);
     static QString sanitizeName(const QString &raw);
     static QString formatTag(GeoTiffExporter::Format format);
     static QString makeExportFilename(const QString &rawName,
@@ -48,12 +57,18 @@ private:
 
     MapWidget *m_map = nullptr;
     GeoTiffExporter *m_exporter = nullptr;
+    QNetworkAccessManager *m_searchNam = nullptr;
+    QNetworkReply *m_geocodeReply = nullptr;
+    QElapsedTimer m_lastNominatimAt;
 
     QComboBox *m_basemapCombo = nullptr;
     QComboBox *m_projectionCombo = nullptr;
     QComboBox *m_resolutionCombo = nullptr;
     QComboBox *m_formatCombo = nullptr;
     QCheckBox *m_utmCheck = nullptr;
+    QCheckBox *m_extentLabelCheck = nullptr;
+    QLineEdit *m_searchEdit = nullptr;
+    QPushButton *m_searchBtn = nullptr;
     QLineEdit *m_folderEdit = nullptr;
     QLineEdit *m_nameEdit = nullptr;
     QLineEdit *m_filenameEdit = nullptr;
