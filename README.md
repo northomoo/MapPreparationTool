@@ -99,13 +99,14 @@ Checkbox **Show UTM zones** draws standard 6° zone meridians, the equator, and 
 
 ## Filename pattern
 
-`YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType><PROJECTION>_<FORMAT>.tif`
+`YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType>_<PROJECTION>_<FORMAT>_<LEVEL>.tif`
 
 - MapType: `osm` · `topo` (Google Terrain) · `ortho` (Esri / Google Satellite)
 - Projection: `3857` or `32633` etc.
 - Format: `GeoTIFF` / `COG`
+- Level: Detail Level zoom (`15`, …); Auto uses resolved zoom when selection exists, else `auto`
 
-Examples: `2026-11-17-22-30-00_MyArea_osm3857_COG.tif`, `2026-11-17-22-30-00_Berlin_ortho32633_GeoTIFF.tif`
+Example: `2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif`
 
 `<NAME>` is sanitized. Filename refreshes on Name / Format / basemap / Download CRS unless edited manually.
 

@@ -197,7 +197,8 @@ MainWindow::MainWindow(QWidget *parent)
     form->addRow(tr("Format"), m_formatCombo);
 
     m_filenameEdit = new QLineEdit(settingsBox);
-    m_filenameEdit->setPlaceholderText(tr("YYYY-MM-DD-HH-MM-SS_<NAME>_GeoTIFF.tif"));
+    m_filenameEdit->setPlaceholderText(
+        tr("YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType>_<EPSG>_<FORMAT>_<LEVEL>.tif"));
     form->addRow(tr("Filename"), m_filenameEdit);
     refreshExportFilename();
     rightLayout->addWidget(settingsBox);
@@ -461,6 +462,8 @@ void MainWindow::onDetailLevelChanged(int index)
     const int z = m_detailLevelCombo->itemData(index).toInt();
     if (z >= 0)
         m_preferredDetailZoom = z;
+    if (!m_filenameTouched)
+        refreshExportFilename();
     if (z < 0) {
         m_statusLabel->setText(tr("Detail Level: Auto — tile zoom from Max size (px)."));
     } else {
@@ -697,12 +700,29 @@ QString MainWindow::makeExportFilename(const QString &rawName,
     const QString name = sanitizeName(rawName);
     const QString mapType = Basemap::mapTypeTag(m_basemapCombo->currentData().toString());
     const int epsg = selectedExportEpsg();
-    // YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType><PROJECTION>_<FORMAT>.tif
-    // e.g. 2026-11-17-22-30-00_MyArea_osm3857_COG.tif
-    return QStringLiteral("%1_%2_%3%4_%5.tif")
+
+    // LEVEL = Detail Level zoom; Auto → resolved numeric zoom when selection known, else "auto".
+    QString level;
+    const int detail = selectedDetailZoom();
+    if (detail >= 0) {
+        level = QString::number(detail);
+    } else if (m_map && m_map->hasValidSelection()) {
+        const QString basemapId = m_basemapCombo->currentData().toString();
+        const int z = TileMath::zoomForResolution(m_map->selectionLonLat(),
+                                                  selectedLongestSide(),
+                                                  Basemap::minZoom(basemapId),
+                                                  Basemap::maxZoom(basemapId));
+        level = QString::number(z);
+    } else {
+        level = QStringLiteral("auto");
+    }
+
+    // YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType>_<PROJECTION>_<FORMAT>_<LEVEL>.tif
+    // e.g. 2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif
+    return QStringLiteral("%1_%2_%3_%4_%5_%6.tif")
         .arg(stamp, name, mapType)
         .arg(epsg)
-        .arg(formatTag(format));
+        .arg(formatTag(format), level);
 }
 
 void MainWindow::refreshExportFilename()
