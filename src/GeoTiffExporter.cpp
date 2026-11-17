@@ -1,5 +1,6 @@
 #include "GeoTiffExporter.h"
 #include "Basemap.h"
+#include "GeoCoords.h"
 #include "TileMath.h"
 
 #include <QFile>
@@ -54,7 +55,7 @@ void sortEntries(std::vector<TiffEntry> &entries)
               [](const TiffEntry &a, const TiffEntry &b) { return a.tag < b.tag; });
 }
 
-QByteArray buildGeoKeys(const QByteArray &geoAscii)
+QByteArray buildGeoKeys(int epsg, const QByteArray &geoAscii)
 {
     QByteArray geoKeys;
     const quint16 keyCount = 4;
@@ -68,11 +69,33 @@ QByteArray buildGeoKeys(const QByteArray &geoAscii)
         appendU16(geoKeys, count);
         appendU16(geoKeys, value);
     };
-    appendKey(1024, 0, 1, 2);
-    appendKey(1025, 0, 1, 1);
-    appendKey(2048, 0, 1, 4326);
-    appendKey(2049, 34737, static_cast<quint16>(geoAscii.size()), 0);
+    if (epsg == 4326) {
+        // ModelTypeGeographic
+        appendKey(1024, 0, 1, 2);
+        appendKey(1025, 0, 1, 1);
+        appendKey(2048, 0, 1, 4326);
+        appendKey(2049, 34737, static_cast<quint16>(geoAscii.size()), 0);
+    } else {
+        // ModelTypeProjected — Web Mercator / UTM (mosaic remains tile-native).
+        appendKey(1024, 0, 1, 1);
+        appendKey(1025, 0, 1, 1);
+        appendKey(3072, 0, 1, static_cast<quint16>(epsg));
+        appendKey(3073, 34737, static_cast<quint16>(geoAscii.size()), 0);
+    }
     return geoKeys;
+}
+
+QByteArray geoAsciiForEpsg(int epsg)
+{
+    if (epsg == 3857)
+        return QByteArray("WGS 84 / Pseudo-Mercator|");
+    if (epsg == 4326)
+        return QByteArray("WGS 84|");
+    if (epsg >= 32601 && epsg <= 32660)
+        return QByteArray(QStringLiteral("WGS 84 / UTM zone %1N|").arg(epsg - 32600).toUtf8());
+    if (epsg >= 32701 && epsg <= 32760)
+        return QByteArray(QStringLiteral("WGS 84 / UTM zone %1S|").arg(epsg - 32700).toUtf8());
+    return QByteArray(QStringLiteral("EPSG:%1|").arg(epsg).toUtf8());
 }
 
 QByteArray extractTileRgb(const QImage &rgb, int tileX, int tileY, int tileSize)
@@ -108,13 +131,15 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
                                       const QString &outputPath,
                                       const QString &basemapId,
                                       Format format,
-                                      int detailZoom)
+                                      int detailZoom,
+                                      int outputEpsg)
 {
     m_rect = TileMath::normalizeLonLatRect(lonLatRect);
     m_longestSide = longestSidePx;
     m_outputPath = outputPath;
     m_basemapId = basemapId;
     m_format = format;
+    m_outputEpsg = (outputEpsg > 0) ? outputEpsg : 3857;
     m_tiles.clear();
     m_pending = 0;
     m_failedTiles = 0;
@@ -164,11 +189,85 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
         return;
     }
 
-    emit progress(tr("Downloading %1 %2 tiles at zoom %3…")
+    emit progress(tr("Downloading %1 %2 tiles at zoom %3 (output EPSG:%4)…")
                       .arg(count)
                       .arg(Basemap::displayName(m_basemapId))
-                      .arg(m_zoom));
+                      .arg(m_zoom)
+                      .arg(m_outputEpsg));
     startTileDownloads();
+}
+
+bool GeoTiffExporter::computeOutputGeoref(int width, int height,
+                                          double *westOut, double *northOut,
+                                          double *pixelSizeXOut, double *pixelSizeYOut) const
+{
+    if (width < 1 || height < 1)
+        return false;
+
+    const double westLon = m_rect.left();
+    const double eastLon = m_rect.right();
+    const double northLat = m_rect.top();
+    const double southLat = m_rect.bottom();
+
+    if (m_outputEpsg == 4326) {
+        *westOut = westLon;
+        *northOut = northLat;
+        *pixelSizeXOut = (eastLon - westLon) / width;
+        *pixelSizeYOut = (northLat - southLat) / height;
+        return *pixelSizeXOut > 0 && *pixelSizeYOut > 0;
+    }
+
+    if (m_outputEpsg == 3857) {
+        const QPointF nw = GeoCoords::lonLatToWebMercator(westLon, northLat);
+        const QPointF se = GeoCoords::lonLatToWebMercator(eastLon, southLat);
+        *westOut = nw.x();
+        *northOut = nw.y();
+        *pixelSizeXOut = (se.x() - nw.x()) / width;
+        *pixelSizeYOut = (nw.y() - se.y()) / height;
+        return *pixelSizeXOut > 0 && *pixelSizeYOut > 0;
+    }
+
+    // UTM 326xx / 327xx — axis-aligned bbox of corners in forced zone (no warp).
+    int zone = 0;
+    bool northern = true;
+    if (m_outputEpsg >= 32601 && m_outputEpsg <= 32660) {
+        zone = m_outputEpsg - 32600;
+        northern = true;
+    } else if (m_outputEpsg >= 32701 && m_outputEpsg <= 32760) {
+        zone = m_outputEpsg - 32700;
+        northern = false;
+    } else {
+        return false;
+    }
+
+    const QPointF corners[4] = {
+        QPointF(westLon, northLat),
+        QPointF(eastLon, northLat),
+        QPointF(westLon, southLat),
+        QPointF(eastLon, southLat),
+    };
+    double minE = 0, maxE = 0, minN = 0, maxN = 0;
+    bool first = true;
+    for (const QPointF &c : corners) {
+        const GeoCoords::Utm u = GeoCoords::wgs84ToUtmForced(c.x(), c.y(), zone, northern);
+        if (!u.valid)
+            return false;
+        if (first) {
+            minE = maxE = u.easting;
+            minN = maxN = u.northing;
+            first = false;
+        } else {
+            minE = qMin(minE, u.easting);
+            maxE = qMax(maxE, u.easting);
+            minN = qMin(minN, u.northing);
+            maxN = qMax(maxN, u.northing);
+        }
+    }
+    *westOut = minE;
+    *northOut = maxN;
+    *pixelSizeXOut = (maxE - minE) / width;
+    *pixelSizeYOut = (maxN - minN) / height;
+    return *pixelSizeXOut > 0 && *pixelSizeYOut > 0;
 }
 
 void GeoTiffExporter::startTileDownloads()
@@ -274,12 +373,15 @@ bool GeoTiffExporter::stitchAndWrite()
                    .convertToFormat(QImage::Format_RGB888);
     }
 
-    const double west = m_rect.left();
-    const double east = m_rect.right();
-    const double north = m_rect.top();
-    const double south = m_rect.bottom();
-    const double pixelSizeX = (east - west) / out.width();
-    const double pixelSizeY = (north - south) / out.height();
+    double west = 0, north = 0, pixelSizeX = 0, pixelSizeY = 0;
+    if (!computeOutputGeoref(out.width(), out.height(), &west, &north, &pixelSizeX, &pixelSizeY)) {
+        emit failed(tr("Could not compute georeference for EPSG:%1.").arg(m_outputEpsg));
+        return false;
+    }
+    if (m_outputEpsg != 3857 && m_outputEpsg != 4326) {
+        emit progress(tr("Tagging EPSG:%1 (axis-aligned UTM bbox; pixels remain Mercator tile-native — no warp).")
+                          .arg(m_outputEpsg));
+    }
 
     const bool ok = (m_format == Format::Cog)
                         ? writeCog(out, west, north, pixelSizeX, pixelSizeY, m_outputPath)
@@ -321,8 +423,8 @@ bool GeoTiffExporter::writeGeoTiff(const QImage &image,
     appendF64(tiepoints, north);
     appendF64(tiepoints, 0.0);
 
-    QByteArray geoAscii = QByteArray("WGS 84|");
-    QByteArray geoKeys = buildGeoKeys(geoAscii);
+    QByteArray geoAscii = geoAsciiForEpsg(m_outputEpsg);
+    QByteArray geoKeys = buildGeoKeys(m_outputEpsg, geoAscii);
 
     QByteArray bitsPerSample;
     appendU16(bitsPerSample, 8);
@@ -459,8 +561,8 @@ bool GeoTiffExporter::writeCog(const QImage &image,
     std::vector<LevelPlan> plans;
     plans.reserve(levels.size());
 
-    QByteArray geoAscii = QByteArray("WGS 84|");
-    QByteArray geoKeys = buildGeoKeys(geoAscii);
+    QByteArray geoAscii = geoAsciiForEpsg(m_outputEpsg);
+    QByteArray geoKeys = buildGeoKeys(m_outputEpsg, geoAscii);
     QByteArray bitsPerSample;
     appendU16(bitsPerSample, 8);
     appendU16(bitsPerSample, 8);

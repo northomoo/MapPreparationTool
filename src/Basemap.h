@@ -33,6 +33,18 @@ inline QString displayName(const QString &id)
     return id;
 }
 
+// Short MapType tag for export filenames.
+inline QString mapTypeTag(const QString &id)
+{
+    if (id == QLatin1String("osm"))
+        return QStringLiteral("osm");
+    if (id == QLatin1String("google_terrain"))
+        return QStringLiteral("topo");
+    if (id == QLatin1String("esri") || id == QLatin1String("google_sat"))
+        return QStringLiteral("ortho");
+    return QStringLiteral("map");
+}
+
 // Slippy-map tile URL.
 // Google mt*.google.com/vt URLs are unofficial (no API key), may break / ToS — use at own risk.
 inline QString tileUrl(const QString &id, int z, int x, int y)

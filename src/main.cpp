@@ -36,7 +36,8 @@ static void preloadOpenSsl()
 static int runSmokeExport(QApplication &app,
                           const QString &fileName,
                           const QString &basemapId,
-                          GeoTiffExporter::Format format)
+                          GeoTiffExporter::Format format,
+                          int outputEpsg = 3857)
 {
     const QString outDir = QDir::temp().filePath(QStringLiteral("MapPreparationToolSmoke"));
     QDir().mkpath(outDir);
@@ -50,10 +51,11 @@ static int runSmokeExport(QApplication &app,
             f.write("\n");
         }
     };
-    logLine(QStringLiteral("smoke start format=%1 basemap=%2 -> %3")
+    logLine(QStringLiteral("smoke start format=%1 basemap=%2 epsg=%3 -> %4")
                 .arg(format == GeoTiffExporter::Format::Cog ? QStringLiteral("cog") : QStringLiteral("geotiff"),
-                     basemapId,
-                     outPath));
+                     basemapId)
+                .arg(outputEpsg)
+                .arg(outPath));
 
     auto *exporter = new GeoTiffExporter(&app);
     QObject::connect(exporter, &GeoTiffExporter::progress, &app, [logLine](const QString &m) {
@@ -68,11 +70,14 @@ static int runSmokeExport(QApplication &app,
         app.exit(1);
     });
     QTimer::singleShot(0, exporter, [=]() {
+        // Berlin AOI → UTM 33N / EPSG:32633 when requested.
         exporter->exportRectangle(QRectF(QPointF(13.35, 52.54), QPointF(13.42, 52.50)),
                                   1024,
                                   outPath,
                                   basemapId,
-                                  format);
+                                  format,
+                                  15,
+                                  outputEpsg);
     });
     QTimer::singleShot(180000, &app, [&, logLine]() {
         logLine(QStringLiteral("[fail] smoke timed out"));
@@ -93,25 +98,37 @@ int main(int argc, char *argv[])
     QApplication::setApplicationVersion(QStringLiteral("0.4.0"));
 
     const QStringList args = app.arguments();
-    if (args.contains(QStringLiteral("--smoke-export"))) {
-        QString basemap = QStringLiteral("osm");
+    auto parseSmokeArgs = [&](QString *basemapOut, int *epsgOut) {
+        *basemapOut = QStringLiteral("osm");
+        *epsgOut = 3857;
         for (const QString &a : args) {
             if (a.startsWith(QStringLiteral("--basemap=")))
-                basemap = a.mid(QStringLiteral("--basemap=").size());
+                *basemapOut = a.mid(QStringLiteral("--basemap=").size());
+            if (a.startsWith(QStringLiteral("--crs=")))
+                *epsgOut = a.mid(QStringLiteral("--crs=").size()).toInt();
         }
-        if (!Basemap::isSupported(basemap))
-            basemap = QStringLiteral("osm");
-        return runSmokeExport(app, QStringLiteral("smoke.tif"), basemap, GeoTiffExporter::Format::GeoTiff);
+        if (!Basemap::isSupported(*basemapOut))
+            *basemapOut = QStringLiteral("osm");
+        if (*epsgOut <= 0)
+            *epsgOut = 3857;
+    };
+    if (args.contains(QStringLiteral("--smoke-export"))) {
+        QString basemap;
+        int epsg = 3857;
+        parseSmokeArgs(&basemap, &epsg);
+        const QString name = QStringLiteral("smoke_%1%2_GeoTIFF.tif")
+                                 .arg(Basemap::mapTypeTag(basemap))
+                                 .arg(epsg);
+        return runSmokeExport(app, name, basemap, GeoTiffExporter::Format::GeoTiff, epsg);
     }
     if (args.contains(QStringLiteral("--smoke-export-cog"))) {
-        QString basemap = QStringLiteral("osm");
-        for (const QString &a : args) {
-            if (a.startsWith(QStringLiteral("--basemap=")))
-                basemap = a.mid(QStringLiteral("--basemap=").size());
-        }
-        if (!Basemap::isSupported(basemap))
-            basemap = QStringLiteral("osm");
-        return runSmokeExport(app, QStringLiteral("smoke_cog.tif"), basemap, GeoTiffExporter::Format::Cog);
+        QString basemap;
+        int epsg = 3857;
+        parseSmokeArgs(&basemap, &epsg);
+        const QString name = QStringLiteral("smoke_%1%2_COG.tif")
+                                 .arg(Basemap::mapTypeTag(basemap))
+                                 .arg(epsg);
+        return runSmokeExport(app, name, basemap, GeoTiffExporter::Format::Cog, epsg);
     }
 
     MainWindow window;

@@ -41,7 +41,7 @@ Smoke tests:
 2. **Pan:** Space+left-drag, middle-drag, or right-drag. **Zoom Level:** wheel or dropdown (view only).  
 3. **Move/resize:** drag selection body / red handles (Ctrl=square).  
 4. **Search:** address (Nominatim) or `lat, lon`.  
-5. Set **Download DetailLevel** (export tile zoom) and optional **Max size (px)** cap.  
+5. Set **Download CRS** (default Web Mercator), **Detail Level**, optional **Max size (px)**.  
 6. Name / filename / format → **Download selected rectangle**.
 
 ### Draw vs pan (UX)
@@ -58,13 +58,14 @@ Smoke tests:
 - **Coordinates:** `53.20456671444715, 8.93752993583253` (lat, lon; spaces OK)  
 - **Address:** OpenStreetMap **Nominatim** (`nominatim.openstreetmap.org`) with identifying User-Agent and ~1 req/s rate limit. Clear dialog if nothing found.
 
-## Zoom Level vs Download DetailLevel vs Max size
+## Zoom Level vs Detail Level vs Max size / Download CRS
 
 | Control | Role |
 |---------|------|
 | **Zoom Level** | Map *view* zoom only |
-| **Download DetailLevel** | Tile zoom for the export mosaic (basemap min–max). Default ~z15. **Auto** = derive zoom from Max size (legacy). |
-| **Max size (px)** | Longest-side output **cap** (1024 / 2048 / 4096). With an explicit DetailLevel: downscale only if mosaic exceeds the cap. |
+| **Download CRS** | GeoTIFF tags / geotransform. Default **Web Mercator EPSG:3857**. Optional **UTM** of selection (EPSG 326xx/327xx). Mosaic stays Mercator tile-native; UTM is axis-aligned tagging (no warp). |
+| **Detail Level** | Tile zoom for the export mosaic (basemap min–max). Default ~z15. **Auto** = derive zoom from Max size (legacy). |
+| **Max size (px)** | Longest-side output **cap** (1024 / 2048 / 4096). |
 
 ## Extent in meters
 
@@ -80,7 +81,7 @@ Besides WGS84 corners, the panel shows **width / height / diagonal (m)** via hav
 | Google Terrain | **Unofficial** — zooms **0–15** |
 | Official Google Maps API | Not wired |
 
-**Zoom Level** and **Download DetailLevel** both list that range; view zoom and export mosaic zoom are independent.
+**Zoom Level** and **Detail Level** both list that range; view zoom and export mosaic zoom are independent.
 
 ## Map projection
 
@@ -94,17 +95,19 @@ Checkbox **Show UTM zones** draws standard 6° zone meridians, the equator, and 
 
 ## GeoTIFF / COG (no GDAL)
 
-- **GeoTIFF:** uncompressed RGB strip + `ModelTiepoint` / `ModelPixelScale` / GeoKeys (EPSG:4326)  
-- **COG:** pragmatic Cloud Optimized GeoTIFF — **256×256 tiles**, overview IFDs, IFDs-before-data layout, same georeference tags. Uncompressed (no LZW/Deflate dependency). Enough for typical COG-aware readers; not a GDAL `gdal_translate -of COG` clone.
+- **GeoTIFF / COG:** uncompressed RGB + `ModelTiepoint` / `ModelPixelScale` / GeoKeys for the chosen **Download CRS** (default EPSG:3857; optional UTM 326xx/327xx). COG: 256×256 tiles + overviews. Mosaic pixels stay Mercator tile-native (UTM tagging = axis-aligned bbox, no warp).
 
 ## Filename pattern
 
-From the **Name** field (local time), with a format tag:
+`YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType><PROJECTION>_<FORMAT>.tif`
 
-- GeoTIFF: `YYYY-MM-DD-HH-MM-SS_<NAME>_GeoTIFF.tif`
-- COG: `YYYY-MM-DD-HH-MM-SS_<NAME>_COG.tif`
+- MapType: `osm` · `topo` (Google Terrain) · `ortho` (Esri / Google Satellite)
+- Projection: `3857` or `32633` etc.
+- Format: `GeoTIFF` / `COG`
 
-`<NAME>` is sanitized for filesystem safety. Filename refreshes when Name or Format changes unless you edit Filename manually; empty/untouched filename on download regenerates it.
+Examples: `2026-11-17-22-30-00_MyArea_osm3857_COG.tif`, `2026-11-17-22-30-00_Berlin_ortho32633_GeoTIFF.tif`
+
+`<NAME>` is sanitized. Filename refreshes on Name / Format / basemap / Download CRS unless edited manually.
 
 ## Coordinates HUD & UTM
 
@@ -117,7 +120,7 @@ From the **Name** field (local time), with a format tag:
 
 1. **Basemap info** — basemap, Zoom Level, projection/CRS, UTM overlay, source notes  
 2. **Selection** — search, km label toggle, WGS84 corners / size / UTM zone  
-3. **Export settings** — Download DetailLevel, Max size, folder / name / format / filename + Download
+3. **Export settings** — Download CRS, Detail Level, Max size, folder / name / format / filename + Download
 
 ## Known limits
 

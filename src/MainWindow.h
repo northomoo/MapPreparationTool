@@ -35,6 +35,7 @@ private slots:
     void onZoomComboChanged(int index);
     void onMapZoomChanged(int zoom);
     void onDetailLevelChanged(int index);
+    void onExportCrsChanged(int index);
     void browseFolder();
     void downloadSelection();
     void onExportProgress(const QString &message);
@@ -45,6 +46,7 @@ private:
     void updateCoordinateLabels(const QRectF &lonLatRect);
     void updateBasemapInfo();
     void updateProjectionLabel();
+    void updateExportCrsCombo(const QRectF &lonLatRect);
     void rebuildZoomCombo();
     void rebuildDetailLevelCombo();
     void refreshExportFilename();
@@ -53,12 +55,13 @@ private:
     void startNominatimSearch(const QString &query);
     static QString sanitizeName(const QString &raw);
     static QString formatTag(GeoTiffExporter::Format format);
-    static QString makeExportFilename(const QString &rawName,
-                                      const QDateTime &when,
-                                      GeoTiffExporter::Format format);
+    QString makeExportFilename(const QString &rawName,
+                               const QDateTime &when,
+                               GeoTiffExporter::Format format) const;
     QString buildOutputPath() const;
     int selectedLongestSide() const;
     int selectedDetailZoom() const; // -1 = Auto
+    int selectedExportEpsg() const;
     GeoTiffExporter::Format selectedFormat() const;
 
     MapWidget *m_map = nullptr;
@@ -70,10 +73,12 @@ private:
     QComboBox *m_basemapCombo = nullptr;
     QComboBox *m_projectionCombo = nullptr;
     QComboBox *m_zoomCombo = nullptr;
+    QComboBox *m_exportCrsCombo = nullptr;
     QComboBox *m_detailLevelCombo = nullptr;
     QComboBox *m_resolutionCombo = nullptr;
     bool m_updatingZoomCombo = false;
     bool m_updatingDetailCombo = false;
+    bool m_updatingExportCrs = false;
     int m_preferredDetailZoom = 15;
     QComboBox *m_formatCombo = nullptr;
     QCheckBox *m_utmCheck = nullptr;

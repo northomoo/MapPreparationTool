@@ -138,16 +138,25 @@ MainWindow::MainWindow(QWidget *parent)
     coordsForm->addRow(tr("UTM zone"), m_utmZoneLabel);
     rightLayout->addWidget(coordsBox);
 
-    // 3) Export settings — download detail, output path/format
+    // 3) Export settings — CRS, detail, output path/format
     auto *settingsBox = new QGroupBox(tr("Export settings"), right);
     auto *form = new QFormLayout(settingsBox);
 
+    m_exportCrsCombo = new QComboBox(settingsBox);
+    m_exportCrsCombo->setToolTip(
+        tr("Download CRS for GeoTIFF tags / geotransform.\n"
+           "Default: Web Mercator (EPSG:3857).\n"
+           "UTM uses the selection’s primary zone (326xx/327xx).\n"
+           "Pixels stay Mercator tile-native; UTM is axis-aligned tagging (no warp)."));
+    form->addRow(tr("Download CRS"), m_exportCrsCombo);
+    updateExportCrsCombo(QRectF());
+
     m_detailLevelCombo = new QComboBox(settingsBox);
     m_detailLevelCombo->setToolTip(
-        tr("Download DetailLevel: basemap tile zoom used for the export mosaic.\n"
+        tr("Detail Level: basemap tile zoom used for the export mosaic.\n"
            "Independent of Zoom Level (map view).\n"
            "Auto = pick tile zoom from Max size (legacy)."));
-    form->addRow(tr("Download DetailLevel"), m_detailLevelCombo);
+    form->addRow(tr("Detail Level"), m_detailLevelCombo);
 
     m_resolutionCombo = new QComboBox(settingsBox);
     m_resolutionCombo->addItem(tr("1024 px max longest side"), 1024);
@@ -225,6 +234,8 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::onZoomComboChanged);
     connect(m_detailLevelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onDetailLevelChanged);
+    connect(m_exportCrsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onExportCrsChanged);
     connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onFormatChanged);
     connect(m_utmCheck, &QCheckBox::toggled, this, &MainWindow::onUtmToggled);
@@ -251,10 +262,61 @@ MainWindow::MainWindow(QWidget *parent)
 void MainWindow::onSelectionChanged(const QRectF &lonLatRect)
 {
     updateCoordinateLabels(lonLatRect);
+    updateExportCrsCombo(lonLatRect);
+    if (!m_filenameTouched)
+        refreshExportFilename();
     const bool ok = !lonLatRect.isNull()
                     && lonLatRect.right() > lonLatRect.left()
                     && lonLatRect.top() > lonLatRect.bottom();
     m_downloadBtn->setEnabled(ok && !m_exporting);
+}
+
+void MainWindow::updateExportCrsCombo(const QRectF &lonLatRect)
+{
+    m_updatingExportCrs = true;
+    const int prev = selectedExportEpsg();
+    const bool wantUtm = (prev != 3857 && prev != 0);
+    m_exportCrsCombo->clear();
+    m_exportCrsCombo->addItem(tr("Web Mercator (EPSG:3857)"), 3857);
+
+    const bool valid = !lonLatRect.isNull()
+                       && lonLatRect.right() > lonLatRect.left()
+                       && lonLatRect.top() > lonLatRect.bottom();
+    if (valid) {
+        const GeoCoords::SelectionZones zones = GeoCoords::zonesForRect(lonLatRect);
+        if (zones.primaryEpsg > 0) {
+            m_exportCrsCombo->addItem(
+                tr("UTM %1 (EPSG:%2)").arg(zones.primary).arg(zones.primaryEpsg),
+                zones.primaryEpsg);
+        }
+    }
+
+    int idx = 0;
+    if (wantUtm) {
+        const int utmIdx = m_exportCrsCombo->findData(prev);
+        if (utmIdx >= 0)
+            idx = utmIdx;
+        else if (m_exportCrsCombo->count() > 1)
+            idx = 1; // zone changed — keep UTM mode on new primary
+    }
+    m_exportCrsCombo->setCurrentIndex(idx);
+    m_updatingExportCrs = false;
+}
+
+void MainWindow::onExportCrsChanged(int index)
+{
+    if (m_updatingExportCrs || index < 0)
+        return;
+    if (!m_filenameTouched)
+        refreshExportFilename();
+    const int epsg = selectedExportEpsg();
+    if (epsg == 3857) {
+        m_statusLabel->setText(tr("Download CRS: Web Mercator EPSG:3857 (default)."));
+    } else {
+        m_statusLabel->setText(
+            tr("Download CRS: EPSG:%1 — GeoTIFF tags in UTM; mosaic stays Mercator tile-native (no warp).")
+                .arg(epsg));
+    }
 }
 
 void MainWindow::updateCoordinateLabels(const QRectF &r)
@@ -400,9 +462,9 @@ void MainWindow::onDetailLevelChanged(int index)
     if (z >= 0)
         m_preferredDetailZoom = z;
     if (z < 0) {
-        m_statusLabel->setText(tr("Download DetailLevel: Auto — tile zoom from Max size (px)."));
+        m_statusLabel->setText(tr("Detail Level: Auto — tile zoom from Max size (px)."));
     } else {
-        m_statusLabel->setText(tr("Download DetailLevel: z%1 (export mosaic). Max size remains a pixel cap.")
+        m_statusLabel->setText(tr("Detail Level: z%1 (export mosaic). Max size remains a pixel cap.")
                                    .arg(z));
     }
 }
@@ -426,6 +488,8 @@ void MainWindow::onBasemapChanged(int index)
     updateBasemapInfo();
     rebuildZoomCombo();
     rebuildDetailLevelCombo();
+    if (!m_filenameTouched)
+        refreshExportFilename();
     if (!Basemap::isSupported(id)) {
         m_statusLabel->setText(tr("Basemap \"%1\" is not available.").arg(id));
     } else if (Basemap::isUnofficialGoogle(id)) {
@@ -627,11 +691,18 @@ QString MainWindow::formatTag(GeoTiffExporter::Format format)
 
 QString MainWindow::makeExportFilename(const QString &rawName,
                                        const QDateTime &when,
-                                       GeoTiffExporter::Format format)
+                                       GeoTiffExporter::Format format) const
 {
     const QString stamp = when.toString(QStringLiteral("yyyy-MM-dd-HH-mm-ss"));
     const QString name = sanitizeName(rawName);
-    return QStringLiteral("%1_%2_%3.tif").arg(stamp, name, formatTag(format));
+    const QString mapType = Basemap::mapTypeTag(m_basemapCombo->currentData().toString());
+    const int epsg = selectedExportEpsg();
+    // YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType><PROJECTION>_<FORMAT>.tif
+    // e.g. 2026-11-17-22-30-00_MyArea_osm3857_COG.tif
+    return QStringLiteral("%1_%2_%3%4_%5.tif")
+        .arg(stamp, name, mapType)
+        .arg(epsg)
+        .arg(formatTag(format));
 }
 
 void MainWindow::refreshExportFilename()
@@ -664,6 +735,14 @@ int MainWindow::selectedDetailZoom() const
     if (!m_detailLevelCombo || m_detailLevelCombo->count() == 0)
         return -1;
     return m_detailLevelCombo->currentData().toInt();
+}
+
+int MainWindow::selectedExportEpsg() const
+{
+    if (!m_exportCrsCombo || m_exportCrsCombo->count() == 0)
+        return 3857;
+    const int epsg = m_exportCrsCombo->currentData().toInt();
+    return epsg > 0 ? epsg : 3857;
 }
 
 GeoTiffExporter::Format MainWindow::selectedFormat() const
@@ -711,7 +790,8 @@ void MainWindow::downloadSelection()
                                 out,
                                 basemap,
                                 selectedFormat(),
-                                selectedDetailZoom());
+                                selectedDetailZoom(),
+                                selectedExportEpsg());
 }
 
 void MainWindow::onExportProgress(const QString &message)

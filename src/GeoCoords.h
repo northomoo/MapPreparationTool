@@ -2,6 +2,7 @@
 
 #include <QtGlobal>
 #include <QtMath>
+#include <QPointF>
 #include <QRectF>
 #include <QSet>
 #include <QString>
@@ -40,6 +41,23 @@ inline QString zoneLabel(int zone, bool northern)
     return QStringLiteral("%1%2").arg(zone).arg(northern ? QLatin1Char('N') : QLatin1Char('S'));
 }
 
+// EPSG projected CRS: 326xx (N) / 327xx (S).
+inline int utmEpsg(int zone, bool northern)
+{
+    zone = qBound(1, zone, 60);
+    return (northern ? 32600 : 32700) + zone;
+}
+
+// WGS84 lon/lat → Web Mercator meters (EPSG:3857).
+inline QPointF lonLatToWebMercator(double lonDeg, double latDeg)
+{
+    constexpr double R = 6378137.0;
+    const double lat = qBound(-85.05112878, latDeg, 85.05112878);
+    const double x = R * qDegreesToRadians(lonDeg);
+    const double y = R * std::log(std::tan(M_PI / 4.0 + qDegreesToRadians(lat) / 2.0));
+    return QPointF(x, y);
+}
+
 inline char latitudeBand(double latDeg)
 {
     // MGRS latitude bands C–X (omit I, O), 8° each from 80°S to 84°N.
@@ -71,6 +89,58 @@ inline Utm wgs84ToUtm(double lonDeg, double latDeg)
     const double lat = qDegreesToRadians(latDeg);
     double lon = qDegreesToRadians(lonDeg);
     // Normalize delta lon to [-π, π]
+    double dLon = lon - lonOrigin;
+    while (dLon > M_PI)
+        dLon -= 2.0 * M_PI;
+    while (dLon < -M_PI)
+        dLon += 2.0 * M_PI;
+
+    const double N = a / std::sqrt(1.0 - e2 * std::sin(lat) * std::sin(lat));
+    const double T = std::tan(lat) * std::tan(lat);
+    const double C = ep2 * std::cos(lat) * std::cos(lat);
+    const double A = dLon * std::cos(lat);
+
+    const double e4 = e2 * e2;
+    const double e6 = e4 * e2;
+    const double M = a * ((1.0 - e2 / 4.0 - 3.0 * e4 / 64.0 - 5.0 * e6 / 256.0) * lat
+                          - (3.0 * e2 / 8.0 + 3.0 * e4 / 32.0 + 45.0 * e6 / 1024.0) * std::sin(2.0 * lat)
+                          + (15.0 * e4 / 256.0 + 45.0 * e6 / 1024.0) * std::sin(4.0 * lat)
+                          - (35.0 * e6 / 3072.0) * std::sin(6.0 * lat));
+
+    const double A2 = A * A;
+    const double A3 = A2 * A;
+    out.easting = k0 * N * (A + (1.0 - T + C) * A3 / 6.0
+                            + (5.0 - 18.0 * T + T * T + 72.0 * C - 58.0 * ep2) * A2 * A3 / 120.0)
+                  + 500000.0;
+
+    out.northing = k0 * (M + N * std::tan(lat) * (A2 / 2.0
+                          + (5.0 - T + 9.0 * C + 4.0 * C * C) * A2 * A2 / 24.0
+                          + (61.0 - 58.0 * T + T * T + 600.0 * C - 330.0 * ep2) * A2 * A2 * A2 / 720.0));
+    if (!out.northern)
+        out.northing += 10000000.0;
+
+    out.valid = true;
+    return out;
+}
+
+// Same as wgs84ToUtm but forces zone / hemisphere (for multi-zone selection tagging).
+inline Utm wgs84ToUtmForced(double lonDeg, double latDeg, int zone, bool northern)
+{
+    Utm out;
+    if (!qIsFinite(lonDeg) || !qIsFinite(latDeg) || latDeg < -80.0 || latDeg > 84.0)
+        return out;
+    out.zone = qBound(1, zone, 60);
+    out.northern = northern;
+
+    constexpr double a = 6378137.0;
+    constexpr double f = 1.0 / 298.257223563;
+    constexpr double k0 = 0.9996;
+    const double e2 = f * (2.0 - f);
+    const double ep2 = e2 / (1.0 - e2);
+
+    const double lonOrigin = qDegreesToRadians(-183.0 + 6.0 * out.zone);
+    const double lat = qDegreesToRadians(latDeg);
+    double lon = qDegreesToRadians(lonDeg);
     double dLon = lon - lonOrigin;
     while (dLon > M_PI)
         dLon -= 2.0 * M_PI;
@@ -172,6 +242,9 @@ inline QString toMgrs(double lonDeg, double latDeg, int precision = 5)
 
 struct SelectionZones {
     QString primary;     // e.g. "33N"
+    int primaryZone = 0;
+    bool primaryNorthern = true;
+    int primaryEpsg = 0; // 326xx / 327xx, 0 if invalid
     QStringList all;     // unique zone labels covered
     bool multi = false;
     QString summary;     // UI text
@@ -220,15 +293,22 @@ inline SelectionZones zonesForRect(const QRectF &lonLatRect)
 
     out.all = set.values();
     std::sort(out.all.begin(), out.all.end());
-    out.primary = zoneLabel(zoneFromLon(midLon), midLat >= 0.0);
+    out.primaryNorthern = midLat >= 0.0;
+    out.primaryZone = zoneFromLon(midLon);
+    out.primary = zoneLabel(out.primaryZone, out.primaryNorthern);
+    out.primaryEpsg = (midLat >= -80.0 && midLat <= 84.0)
+                          ? utmEpsg(out.primaryZone, out.primaryNorthern)
+                          : 0;
     out.multi = out.all.size() > 1;
     if (out.all.isEmpty()) {
         out.summary = QStringLiteral("Outside UTM latitude range (±80–84°)");
     } else if (!out.multi) {
-        out.summary = QStringLiteral("UTM %1").arg(out.primary);
+        out.summary = QStringLiteral("UTM %1 (EPSG:%2)").arg(out.primary).arg(out.primaryEpsg);
     } else {
-        out.summary = QStringLiteral("Primary %1 (center)\nSpans: %2")
-                          .arg(out.primary, out.all.join(QStringLiteral(", ")));
+        out.summary = QStringLiteral("Primary %1 / EPSG:%2 (center)\nSpans: %3")
+                          .arg(out.primary)
+                          .arg(out.primaryEpsg)
+                          .arg(out.all.join(QStringLiteral(", ")));
     }
     return out;
 }
