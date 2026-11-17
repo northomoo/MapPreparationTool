@@ -57,8 +57,15 @@ Besides WGS84 corners, the panel shows **width / height / diagonal (m)** via hav
 | Id | Status |
 |----|--------|
 | OpenStreetMap | Working (`tile.openstreetmap.org`) |
-| Esri World Imagery | Working (`…/World_Imagery/MapServer/tile/{z}/{y}/{x}`) — attribution shown on map |
-| Google | Disabled (needs API key) |
+| Esri World Imagery | Working — attribution on map |
+| Google Satellite / Terrain | **Unofficial** `mt*.google.com/vt/lyrs=s\|p` (no API key). Smoke-tested; may rate-limit, break, or violate ToS — labeled in UI; prefer Google Maps Platform for production |
+| Official Google Maps API | Not wired |
+
+## Map projection
+
+- Basemap **tiles are always Web Mercator (EPSG:3857)**.
+- UI shows **Active CRS** and a map badge.
+- **UTM focus** mode highlights the current UTM zone + ~100 km grid (practical overlay). It does **not** reproject imagery into true UTM (would require warping every tile).
 
 ## UTM overlay
 
@@ -82,7 +89,7 @@ From the **Name** field (local time), with a format tag:
 
 - **Map top-right:** live mouse position — **WGS84 as `lat …, lon …`**, **UTM**, and **MGRS** spaced as `32 U MD 11111 22222`.
 - **Selection panel:** corners labeled lat/lon; UTM zone (primary = center; multi-zone note if needed).
-- **Selection handles:** drag red corner/edge handles to resize the rectangle (updates meters/UTM live).
+- **Selection:** drag **inside** to move; red **handles** to resize; **Ctrl** constrains to a **square** (create or resize); yellow **center** crosshair.
 - **Show UTM zones:** optional map overlay of 6° zone boundaries + labels.
 
 ## Basemap info panel

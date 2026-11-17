@@ -23,6 +23,8 @@ private slots:
     void onSelectionChanged(const QRectF &lonLatRect);
     void onBasemapChanged(int index);
     void onFormatChanged(int index);
+    void onProjectionChanged(int index);
+    void onMapProjectionChanged();
     void onUtmToggled(bool checked);
     void browseFolder();
     void downloadSelection();
@@ -33,6 +35,7 @@ private slots:
 private:
     void updateCoordinateLabels(const QRectF &lonLatRect);
     void updateBasemapInfo();
+    void updateProjectionLabel();
     void refreshExportFilename();
     static QString sanitizeName(const QString &raw);
     static QString formatTag(GeoTiffExporter::Format format);
@@ -47,6 +50,7 @@ private:
     GeoTiffExporter *m_exporter = nullptr;
 
     QComboBox *m_basemapCombo = nullptr;
+    QComboBox *m_projectionCombo = nullptr;
     QComboBox *m_resolutionCombo = nullptr;
     QComboBox *m_formatCombo = nullptr;
     QCheckBox *m_utmCheck = nullptr;
@@ -56,6 +60,7 @@ private:
     bool m_filenameTouched = false;
 
     QLabel *m_basemapInfoLabel = nullptr;
+    QLabel *m_projectionLabel = nullptr;
     QLabel *m_westLabel = nullptr;
     QLabel *m_eastLabel = nullptr;
     QLabel *m_northLabel = nullptr;

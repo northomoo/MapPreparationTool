@@ -15,18 +15,29 @@ class MapWidget : public QWidget
 {
     Q_OBJECT
 public:
+    enum class ProjectionMode {
+        WebMercator, // tiles + view in EPSG:3857 (actual display CRS)
+        UtmFocus     // still Web Mercator tiles; UTM zone grid + CRS readout emphasized
+    };
+
     explicit MapWidget(QWidget *parent = nullptr);
 
     QRectF selectionLonLat() const; // WGS84; null rect if none / invalid
     bool hasValidSelection() const; // west<east and north>south
     QString basemapId() const { return m_basemapId; }
+    ProjectionMode projectionMode() const { return m_projectionMode; }
+    int focusUtmZone() const { return m_focusUtmZone; }
+    bool focusUtmNorthern() const { return m_focusUtmNorthern; }
+    QString projectionStatusText() const;
 
-    void setBasemapId(const QString &id); // "osm" | "esri" (google deferred)
+    void setBasemapId(const QString &id);
     void setShowUtmZones(bool show);
     bool showUtmZones() const { return m_showUtmZones; }
+    void setProjectionMode(ProjectionMode mode);
 
 signals:
     void selectionChanged(const QRectF &lonLatRect); // empty = cleared
+    void projectionChanged();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -38,7 +49,7 @@ protected:
     void leaveEvent(QEvent *event) override;
 
 private:
-    enum class DragMode { None, Pan, Select, Resize };
+    enum class DragMode { None, Pan, Select, Resize, Move };
     enum class Handle {
         None = 0,
         NW, N, NE,
@@ -54,14 +65,20 @@ private:
     QRect selectionScreenRect() const;
     QRect handleRect(Handle h, const QRect &sel) const;
     Handle hitTestHandle(const QPoint &pos) const;
-    void applyHandleDrag(Handle h, const QPointF &lonLat);
+    bool hitTestSelectionBody(const QPoint &pos) const;
+    void applyHandleDrag(Handle h, const QPointF &lonLat, bool square);
+    void applySelectionMove(const QPointF &deltaLonLat);
+    QRectF makeSquareLonLat(const QPointF &anchorLonLat, const QPointF &cursorLonLat, Handle h) const;
+    void updateFocusUtmFromView();
     static Qt::CursorShape cursorForHandle(Handle h);
 
     void requestVisibleTiles();
     void fetchTile(int z, int x, int y);
     void drawUtmOverlay(QPainter &p) const;
+    void drawUtmFocusGrid(QPainter &p) const;
     void drawMouseHud(QPainter &p) const;
     void drawSelection(QPainter &p) const;
+    void drawProjectionBadge(QPainter &p) const;
     static QString tileKey(int z, int x, int y);
 
     static constexpr int kHandleSize = 10;
@@ -75,6 +92,9 @@ private:
     QPointF m_centerLonLat{-20.0, 30.0}; // lon, lat
     QString m_basemapId = QStringLiteral("osm");
     bool m_showUtmZones = false;
+    ProjectionMode m_projectionMode = ProjectionMode::WebMercator;
+    int m_focusUtmZone = 33;
+    bool m_focusUtmNorthern = true;
 
     DragMode m_dragMode = DragMode::None;
     Handle m_activeHandle = Handle::None;
@@ -82,6 +102,7 @@ private:
     QPoint m_lastMousePos;
     QPoint m_selectStart;
     QPoint m_selectCurrent;
+    QPointF m_moveLastLonLat;
     bool m_hasSelection = false;
     QRectF m_selectionLonLat; // left=west, top=north, right=east, bottom=south
 

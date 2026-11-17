@@ -5,6 +5,7 @@
 
 #include <QEvent>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QMouseEvent>
 #include <QNetworkRequest>
 #include <QPainter>
@@ -21,6 +22,7 @@ MapWidget::MapWidget(QWidget *parent)
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(400, 300);
     setCursor(Qt::OpenHandCursor);
+    updateFocusUtmFromView();
 }
 
 QRectF MapWidget::selectionLonLat() const
@@ -52,6 +54,38 @@ void MapWidget::setShowUtmZones(bool show)
     update();
 }
 
+void MapWidget::setProjectionMode(ProjectionMode mode)
+{
+    if (m_projectionMode == mode)
+        return;
+    m_projectionMode = mode;
+    updateFocusUtmFromView();
+    emit projectionChanged();
+    update();
+}
+
+void MapWidget::updateFocusUtmFromView()
+{
+    const double lon = m_hasSelection
+                           ? 0.5 * (m_selectionLonLat.left() + m_selectionLonLat.right())
+                           : m_centerLonLat.x();
+    const double lat = m_hasSelection
+                           ? 0.5 * (m_selectionLonLat.top() + m_selectionLonLat.bottom())
+                           : m_centerLonLat.y();
+    m_focusUtmZone = GeoCoords::zoneFromLon(lon);
+    m_focusUtmNorthern = lat >= 0.0;
+}
+
+QString MapWidget::projectionStatusText() const
+{
+    if (m_projectionMode == ProjectionMode::UtmFocus) {
+        return QStringLiteral("Working CRS: UTM %1%2 (grid) — basemap tiles still Web Mercator EPSG:3857")
+            .arg(m_focusUtmZone)
+            .arg(m_focusUtmNorthern ? QLatin1Char('N') : QLatin1Char('S'));
+    }
+    return QStringLiteral("Display CRS: Web Mercator EPSG:3857 — geographic WGS84 / EPSG:4326");
+}
+
 void MapWidget::drawMouseHud(QPainter &p) const
 {
     if (!m_mouseOnMap)
@@ -62,7 +96,6 @@ void MapWidget::drawMouseHud(QPainter &p) const
     const GeoCoords::Utm utm = GeoCoords::wgs84ToUtm(lon, lat);
     const QString mgrs = GeoCoords::toMgrs(lon, lat, 5);
 
-    // Explicit lat-then-lon order.
     const QString wgs = QStringLiteral("WGS84  lat %1, lon %2")
                             .arg(lat, 0, 'f', 6)
                             .arg(lon, 0, 'f', 6);
@@ -91,6 +124,23 @@ void MapWidget::drawMouseHud(QPainter &p) const
     p.drawText(box.left() + pad, box.top() + pad + fm.ascent(), wgs);
     p.drawText(box.left() + pad, box.top() + pad + lineH + fm.ascent(), utmLine);
     p.drawText(box.left() + pad, box.top() + pad + lineH * 2 + fm.ascent(), mgrsLine);
+}
+
+void MapWidget::drawProjectionBadge(QPainter &p) const
+{
+    const QString text = projectionStatusText();
+    QFont font = p.font();
+    font.setPointSize(8);
+    p.setFont(font);
+    const QFontMetrics fm(font);
+    const int pad = 6;
+    const int w = fm.horizontalAdvance(text) + pad * 2;
+    const QRect box(8, 28, qMin(w, width() - 16), fm.height() + pad);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 150));
+    p.drawRoundedRect(box, 3, 3);
+    p.setPen(m_projectionMode == ProjectionMode::UtmFocus ? QColor(255, 220, 100) : QColor(200, 220, 255));
+    p.drawText(box.adjusted(pad, 0, -pad, 0), Qt::AlignVCenter | Qt::AlignLeft, text);
 }
 
 QRect MapWidget::selectionScreenRect() const
@@ -131,7 +181,6 @@ MapWidget::Handle MapWidget::hitTestHandle(const QPoint &pos) const
     const QRect sel = selectionScreenRect();
     if (sel.isNull())
         return Handle::None;
-    // Prefer corners over edges when overlapping.
     static const Handle order[] = {
         Handle::NW, Handle::NE, Handle::SE, Handle::SW,
         Handle::N, Handle::E, Handle::S, Handle::W
@@ -143,6 +192,14 @@ MapWidget::Handle MapWidget::hitTestHandle(const QPoint &pos) const
             return h;
     }
     return Handle::None;
+}
+
+bool MapWidget::hitTestSelectionBody(const QPoint &pos) const
+{
+    if (!m_hasSelection)
+        return false;
+    const QRect sel = selectionScreenRect().adjusted(4, 4, -4, -4);
+    return sel.contains(pos) && hitTestHandle(pos) == Handle::None;
 }
 
 Qt::CursorShape MapWidget::cursorForHandle(Handle h)
@@ -165,8 +222,70 @@ Qt::CursorShape MapWidget::cursorForHandle(Handle h)
     }
 }
 
-void MapWidget::applyHandleDrag(Handle h, const QPointF &lonLat)
+QRectF MapWidget::makeSquareLonLat(const QPointF &anchorLonLat, const QPointF &cursorLonLat, Handle h) const
 {
+    // Square in screen pixels, then convert corners back to lon/lat.
+    const QPointF aScr = worldToScreen(TileMath::lonLatToWorld(anchorLonLat.x(), anchorLonLat.y(), m_zoom));
+    const QPointF cScr = worldToScreen(TileMath::lonLatToWorld(cursorLonLat.x(), cursorLonLat.y(), m_zoom));
+    const double dx = cScr.x() - aScr.x();
+    const double dy = cScr.y() - aScr.y();
+    const double side = qMax(std::abs(dx), std::abs(dy));
+    if (side < 2.0)
+        return m_selectionLonLat;
+
+    QPointF p1;
+    QPointF p2;
+    const QRect sel = selectionScreenRect();
+    if (h == Handle::N || h == Handle::S || h == Handle::E || h == Handle::W) {
+        if (h == Handle::N) {
+            p1 = QPointF(sel.center().x() - side / 2.0, cScr.y());
+            p2 = QPointF(sel.center().x() + side / 2.0, sel.bottom());
+        } else if (h == Handle::S) {
+            p1 = QPointF(sel.center().x() - side / 2.0, sel.top());
+            p2 = QPointF(sel.center().x() + side / 2.0, cScr.y());
+        } else if (h == Handle::W) {
+            p1 = QPointF(cScr.x(), sel.center().y() - side / 2.0);
+            p2 = QPointF(sel.right(), sel.center().y() + side / 2.0);
+        } else {
+            p1 = QPointF(sel.left(), sel.center().y() - side / 2.0);
+            p2 = QPointF(cScr.x(), sel.center().y() + side / 2.0);
+        }
+    } else {
+        const double sx = (dx >= 0) ? 1.0 : -1.0;
+        const double sy = (dy >= 0) ? 1.0 : -1.0;
+        p1 = aScr;
+        p2 = QPointF(aScr.x() + sx * side, aScr.y() + sy * side);
+    }
+
+    const QPointF a = screenToLonLat(p1.toPoint());
+    const QPointF b = screenToLonLat(p2.toPoint());
+    return QRectF(QPointF(qMin(a.x(), b.x()), qMax(a.y(), b.y())),
+                  QPointF(qMax(a.x(), b.x()), qMin(a.y(), b.y())));
+}
+
+void MapWidget::applyHandleDrag(Handle h, const QPointF &lonLat, bool square)
+{
+    if (square) {
+        // Anchor = opposite corner/edge.
+        QPointF anchor;
+        switch (h) {
+        case Handle::NW: anchor = QPointF(m_selectionLonLat.right(), m_selectionLonLat.bottom()); break;
+        case Handle::NE: anchor = QPointF(m_selectionLonLat.left(), m_selectionLonLat.bottom()); break;
+        case Handle::SE: anchor = QPointF(m_selectionLonLat.left(), m_selectionLonLat.top()); break;
+        case Handle::SW: anchor = QPointF(m_selectionLonLat.right(), m_selectionLonLat.top()); break;
+        case Handle::N:  anchor = QPointF(0.5 * (m_selectionLonLat.left() + m_selectionLonLat.right()), m_selectionLonLat.bottom()); break;
+        case Handle::S:  anchor = QPointF(0.5 * (m_selectionLonLat.left() + m_selectionLonLat.right()), m_selectionLonLat.top()); break;
+        case Handle::W:  anchor = QPointF(m_selectionLonLat.right(), 0.5 * (m_selectionLonLat.top() + m_selectionLonLat.bottom())); break;
+        case Handle::E:  anchor = QPointF(m_selectionLonLat.left(), 0.5 * (m_selectionLonLat.top() + m_selectionLonLat.bottom())); break;
+        default: return;
+        }
+        m_selectionLonLat = makeSquareLonLat(anchor, lonLat, h);
+        m_hasSelection = TileMath::isValidLonLatRect(m_selectionLonLat);
+        if (m_hasSelection)
+            emit selectionChanged(m_selectionLonLat);
+        return;
+    }
+
     double west = m_selectionLonLat.left();
     double east = m_selectionLonLat.right();
     double north = m_selectionLonLat.top();
@@ -186,7 +305,6 @@ void MapWidget::applyHandleDrag(Handle h, const QPointF &lonLat)
     default: return;
     }
 
-    // Keep a minimum geographic size; allow crossing then re-normalize.
     constexpr double minSpan = 1e-6;
     if (std::abs(east - west) < minSpan) {
         if (h == Handle::W || h == Handle::NW || h == Handle::SW)
@@ -201,18 +319,43 @@ void MapWidget::applyHandleDrag(Handle h, const QPointF &lonLat)
             south = north - minSpan;
     }
 
-    const double w = qMin(west, east);
-    const double e = qMax(west, east);
-    const double n = qMax(north, south);
-    const double s = qMin(north, south);
-    m_selectionLonLat = QRectF(QPointF(w, n), QPointF(e, s));
+    m_selectionLonLat = QRectF(QPointF(qMin(west, east), qMax(north, south)),
+                               QPointF(qMax(west, east), qMin(north, south)));
     m_hasSelection = true;
+    emit selectionChanged(m_selectionLonLat);
+}
+
+void MapWidget::applySelectionMove(const QPointF &deltaLonLat)
+{
+    if (!m_hasSelection)
+        return;
+    m_selectionLonLat.translate(deltaLonLat.x(), deltaLonLat.y());
+    // Clamp latitudes into Web Mercator range.
+    const double h = m_selectionLonLat.top() - m_selectionLonLat.bottom();
+    double north = TileMath::clampLat(m_selectionLonLat.top());
+    double south = north - h;
+    if (south < -85.05112878) {
+        south = -85.05112878;
+        north = south + h;
+    }
+    m_selectionLonLat.setTop(north);
+    m_selectionLonLat.setBottom(south);
     emit selectionChanged(m_selectionLonLat);
 }
 
 void MapWidget::drawSelection(QPainter &p) const
 {
-    const QRect selScreen = selectionScreenRect();
+    QRect selScreen = selectionScreenRect();
+    // Live square constraint while creating with Ctrl.
+    if (m_dragMode == DragMode::Select && (QGuiApplication::keyboardModifiers() & Qt::ControlModifier)) {
+        const QPoint a = m_selectStart;
+        const QPoint b = m_selectCurrent;
+        const int side = qMax(std::abs(b.x() - a.x()), std::abs(b.y() - a.y()));
+        const int sx = (b.x() >= a.x()) ? 1 : -1;
+        const int sy = (b.y() >= a.y()) ? 1 : -1;
+        selScreen = QRect(a, QPoint(a.x() + sx * side, a.y() + sy * side)).normalized();
+    }
+
     if (selScreen.isNull() || !selScreen.isValid())
         return;
 
@@ -223,7 +366,16 @@ void MapWidget::drawSelection(QPainter &p) const
     p.setPen(QPen(QColor(255, 255, 255, 180), 1, Qt::SolidLine));
     p.drawRect(selScreen.adjusted(-1, -1, 1, 1));
 
-    // Interactive handles (committed selection only).
+    // Center point highlight.
+    const QPoint c = selScreen.center();
+    p.setPen(QPen(Qt::white, 1));
+    p.setBrush(QColor(255, 220, 40));
+    p.drawEllipse(c, 5, 5);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QColor(220, 20, 20), 1));
+    p.drawLine(c.x() - 8, c.y(), c.x() + 8, c.y());
+    p.drawLine(c.x(), c.y() - 8, c.x(), c.y() + 8);
+
     if (m_hasSelection && m_dragMode != DragMode::Select) {
         static const Handle all[] = {
             Handle::NW, Handle::N, Handle::NE, Handle::E,
@@ -241,50 +393,41 @@ void MapWidget::drawSelection(QPainter &p) const
 
 void MapWidget::drawUtmOverlay(QPainter &p) const
 {
-    // Standard 6°-wide UTM zones (1–60). Lightweight lines + labels; no Norway/Svalbard exceptions.
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
-
     const QPen zonePen(QColor(255, 210, 40, 200), 1.5, Qt::DashLine);
     const QPen equatorPen(QColor(255, 140, 40, 220), 2.0, Qt::SolidLine);
     p.setBrush(Qt::NoBrush);
 
-    // Longitude boundaries every 6° from -180 to 180.
     for (int zone = 0; zone <= 60; ++zone) {
         const double lon = -180.0 + 6.0 * zone;
         const QPointF a = worldToScreen(TileMath::lonLatToWorld(lon, 85.0, m_zoom));
         const QPointF b = worldToScreen(TileMath::lonLatToWorld(lon, -85.0, m_zoom));
-        // Cull if entirely off-screen horizontally.
         if ((a.x() < -40 && b.x() < -40) || (a.x() > width() + 40 && b.x() > width() + 40))
             continue;
         p.setPen(zonePen);
         p.drawLine(a, b);
     }
-
-    // Equator (N/S hemisphere split).
     {
         const QPointF a = worldToScreen(TileMath::lonLatToWorld(-180.0, 0.0, m_zoom));
         const QPointF b = worldToScreen(TileMath::lonLatToWorld(180.0, 0.0, m_zoom));
         p.setPen(equatorPen);
         p.drawLine(a, b);
     }
-
-    // Zone labels at ~±30° latitude when zoomed in enough.
     if (m_zoom >= 2) {
         QFont font = p.font();
         font.setBold(true);
         font.setPointSizeF(qMax(8.0, font.pointSizeF()));
         p.setFont(font);
         for (int zone = 1; zone <= 60; ++zone) {
-            const double lon = -180.0 + 6.0 * (zone - 1) + 3.0; // zone center
+            const double lon = -180.0 + 6.0 * (zone - 1) + 3.0;
             for (double lat : {30.0, -30.0}) {
                 const QPointF screen = worldToScreen(TileMath::lonLatToWorld(lon, lat, m_zoom));
                 if (screen.x() < -20 || screen.x() > width() + 20 || screen.y() < -20 || screen.y() > height() + 20)
                     continue;
                 const QString label = QStringLiteral("%1%2").arg(zone).arg(lat >= 0 ? QLatin1Char('N') : QLatin1Char('S'));
                 const QFontMetrics fm(font);
-                const QRect textRect = fm.boundingRect(label).adjusted(-4, -2, 4, 2);
-                QRect box = textRect;
+                QRect box = fm.boundingRect(label).adjusted(-4, -2, 4, 2);
                 box.moveCenter(screen.toPoint());
                 p.fillRect(box, QColor(0, 0, 0, 150));
                 p.setPen(QColor(255, 230, 80));
@@ -292,7 +435,57 @@ void MapWidget::drawUtmOverlay(QPainter &p) const
             }
         }
     }
+    p.restore();
+}
 
+void MapWidget::drawUtmFocusGrid(QPainter &p) const
+{
+    // Practical UTM view: denser easting/northing lines for the focus zone, still under Web Mercator tiles.
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const double lon0 = -183.0 + 6.0 * m_focusUtmZone;
+    const double lon1 = lon0 + 6.0;
+    const double latMin = m_focusUtmNorthern ? 0.0 : -80.0;
+    const double latMax = m_focusUtmNorthern ? 84.0 : 0.0;
+
+    // Zone fill hint
+    {
+        const QPointF tl = worldToScreen(TileMath::lonLatToWorld(lon0, latMax, m_zoom));
+        const QPointF br = worldToScreen(TileMath::lonLatToWorld(lon1, latMin, m_zoom));
+        QRectF r(tl, br);
+        p.setPen(QPen(QColor(255, 200, 60, 180), 2));
+        p.setBrush(QColor(255, 200, 60, 25));
+        p.drawRect(r.normalized());
+    }
+
+    // Approximate 100 km grid via sampling UTM along mid-latitude.
+    const double midLat = m_focusUtmNorthern ? 45.0 : -45.0;
+    p.setPen(QPen(QColor(100, 200, 255, 120), 1, Qt::DotLine));
+    for (int e = 100000; e <= 900000; e += 100000) {
+        // Find lon in zone with this easting at midLat by binary search.
+        double lo = lon0, hi = lon1;
+        for (int i = 0; i < 24; ++i) {
+            const double mid = 0.5 * (lo + hi);
+            const auto u = GeoCoords::wgs84ToUtm(mid, midLat);
+            if (u.easting < e)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        const double lon = 0.5 * (lo + hi);
+        const QPointF a = worldToScreen(TileMath::lonLatToWorld(lon, latMax, m_zoom));
+        const QPointF b = worldToScreen(TileMath::lonLatToWorld(lon, latMin, m_zoom));
+        p.drawLine(a, b);
+    }
+
+    p.setPen(QColor(255, 230, 120));
+    QFont f = p.font();
+    f.setBold(true);
+    p.setFont(f);
+    const QString label = QStringLiteral("UTM %1%2 focus")
+                              .arg(m_focusUtmZone)
+                              .arg(m_focusUtmNorthern ? QLatin1Char('N') : QLatin1Char('S'));
+    p.drawText(16, height() - 40, label);
     p.restore();
 }
 
@@ -333,6 +526,7 @@ void MapWidget::fetchTile(int z, int x, int y)
     const QUrl url(Basemap::tileUrl(m_basemapId, z, x, y));
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, Basemap::userAgent());
+    req.setRawHeader("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
     req.setAttribute(QNetworkRequest::User, key);
 
     QNetworkReply *reply = m_nam.get(req);
@@ -385,7 +579,7 @@ void MapWidget::paintEvent(QPaintEvent *)
     if (!Basemap::isSupported(m_basemapId)) {
         p.setPen(Qt::white);
         p.drawText(rect(), Qt::AlignCenter,
-                   tr("Basemap \"%1\" is not available.\nUse OpenStreetMap or Esri World Imagery.").arg(m_basemapId));
+                   tr("Basemap \"%1\" is not available.").arg(m_basemapId));
     } else {
         const int n = 1 << m_zoom;
         const QPointF tlWorld = screenToWorld(QPoint(0, 0));
@@ -405,24 +599,27 @@ void MapWidget::paintEvent(QPaintEvent *)
                 const QPointF topLeftScreen = worldToScreen(QPointF(x * TileMath::kTileSize, y * TileMath::kTileSize));
                 const QRect target(qRound(topLeftScreen.x()), qRound(topLeftScreen.y()),
                                    TileMath::kTileSize, TileMath::kTileSize);
-                if (m_tiles.contains(key)) {
+                if (m_tiles.contains(key))
                     p.drawImage(target, m_tiles.value(key));
-                } else {
+                else
                     p.fillRect(target, QColor(45, 55, 65));
-                }
             }
         }
     }
 
+    if (m_projectionMode == ProjectionMode::UtmFocus)
+        drawUtmFocusGrid(p);
     if (m_showUtmZones)
         drawUtmOverlay(p);
 
     drawSelection(p);
-    drawMouseHud(p); // HUD above selection so coords stay readable
+    drawProjectionBadge(p);
+    drawMouseHud(p);
 
     p.setPen(QColor(220, 220, 220));
     p.drawText(8, 18,
-               tr("LMB: pan  |  Handles: resize  |  RMB / Shift+LMB: select  |  Wheel: zoom (%1)").arg(m_zoom));
+               tr("LMB pan/move  |  Handles resize (Ctrl=square)  |  RMB select (Ctrl=square)  |  Wheel zoom (%1)")
+                   .arg(m_zoom));
 
     if (Basemap::isSupported(m_basemapId)) {
         p.setPen(QColor(240, 240, 240));
@@ -458,6 +655,9 @@ void MapWidget::wheelEvent(QWheelEvent *event)
 
     m_tiles.clear();
     m_inflight.clear();
+    updateFocusUtmFromView();
+    if (m_projectionMode == ProjectionMode::UtmFocus)
+        emit projectionChanged();
     requestVisibleTiles();
     update();
     event->accept();
@@ -475,6 +675,12 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
             m_dragMode = DragMode::Resize;
             m_activeHandle = h;
             setCursor(cursorForHandle(h));
+            return;
+        }
+        if (hitTestSelectionBody(event->pos()) && !(event->modifiers() & Qt::ShiftModifier)) {
+            m_dragMode = DragMode::Move;
+            m_moveLastLonLat = m_mouseLonLat;
+            setCursor(Qt::SizeAllCursor);
             return;
         }
     }
@@ -497,9 +703,21 @@ void MapWidget::mouseMoveEvent(QMouseEvent *event)
 {
     m_mouseOnMap = true;
     m_mouseLonLat = screenToLonLat(event->pos());
+    const bool square = (event->modifiers() & Qt::ControlModifier);
 
     if (m_dragMode == DragMode::Resize && m_activeHandle != Handle::None) {
-        applyHandleDrag(m_activeHandle, m_mouseLonLat);
+        applyHandleDrag(m_activeHandle, m_mouseLonLat, square);
+        updateFocusUtmFromView();
+        update();
+        return;
+    }
+
+    if (m_dragMode == DragMode::Move) {
+        const QPointF delta(m_mouseLonLat.x() - m_moveLastLonLat.x(),
+                            m_mouseLonLat.y() - m_moveLastLonLat.y());
+        m_moveLastLonLat = m_mouseLonLat;
+        applySelectionMove(delta);
+        updateFocusUtmFromView();
         update();
         return;
     }
@@ -511,6 +729,9 @@ void MapWidget::mouseMoveEvent(QMouseEvent *event)
         const QPointF newCenterWorld = centerWorld - QPointF(delta.x(), delta.y());
         m_centerLonLat = TileMath::worldToLonLat(newCenterWorld, m_zoom);
         m_centerLonLat.setY(TileMath::clampLat(m_centerLonLat.y()));
+        updateFocusUtmFromView();
+        if (m_projectionMode == ProjectionMode::UtmFocus)
+            emit projectionChanged();
         requestVisibleTiles();
         update();
         return;
@@ -525,9 +746,16 @@ void MapWidget::mouseMoveEvent(QMouseEvent *event)
     const Handle hover = hitTestHandle(event->pos());
     if (hover != m_hoverHandle) {
         m_hoverHandle = hover;
-        setCursor(hover == Handle::None ? Qt::OpenHandCursor : cursorForHandle(hover));
+        if (hover != Handle::None)
+            setCursor(cursorForHandle(hover));
+        else if (hitTestSelectionBody(event->pos()))
+            setCursor(Qt::SizeAllCursor);
+        else
+            setCursor(Qt::OpenHandCursor);
+    } else if (hover == Handle::None) {
+        setCursor(hitTestSelectionBody(event->pos()) ? Qt::SizeAllCursor : Qt::OpenHandCursor);
     }
-    update(); // refresh HUD / handle hover
+    update();
 }
 
 void MapWidget::leaveEvent(QEvent *event)
@@ -540,13 +768,20 @@ void MapWidget::leaveEvent(QEvent *event)
 
 void MapWidget::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (m_dragMode == DragMode::Resize
-        && (event->button() == Qt::LeftButton)) {
+    if (m_dragMode == DragMode::Resize && event->button() == Qt::LeftButton) {
         m_dragMode = DragMode::None;
         m_activeHandle = Handle::None;
         m_hoverHandle = hitTestHandle(event->pos());
-        setCursor(m_hoverHandle == Handle::None ? Qt::OpenHandCursor
-                                                : cursorForHandle(m_hoverHandle));
+        setCursor(m_hoverHandle == Handle::None
+                      ? (hitTestSelectionBody(event->pos()) ? Qt::SizeAllCursor : Qt::OpenHandCursor)
+                      : cursorForHandle(m_hoverHandle));
+        update();
+        return;
+    }
+
+    if (m_dragMode == DragMode::Move && event->button() == Qt::LeftButton) {
+        m_dragMode = DragMode::None;
+        setCursor(hitTestSelectionBody(event->pos()) ? Qt::SizeAllCursor : Qt::OpenHandCursor);
         update();
         return;
     }
@@ -554,17 +789,25 @@ void MapWidget::mouseReleaseEvent(QMouseEvent *event)
     if (m_dragMode == DragMode::Select &&
         (event->button() == Qt::RightButton || event->button() == Qt::LeftButton)) {
         m_selectCurrent = event->pos();
-        const QRect screenRect = QRect(m_selectStart, m_selectCurrent).normalized();
+        QRect screenRect = QRect(m_selectStart, m_selectCurrent).normalized();
+        if (event->modifiers() & Qt::ControlModifier) {
+            const QPoint a = m_selectStart;
+            const QPoint b = m_selectCurrent;
+            const int side = qMax(std::abs(b.x() - a.x()), std::abs(b.y() - a.y()));
+            const int sx = (b.x() >= a.x()) ? 1 : -1;
+            const int sy = (b.y() >= a.y()) ? 1 : -1;
+            screenRect = QRect(a, QPoint(a.x() + sx * side, a.y() + sy * side)).normalized();
+        }
         if (screenRect.width() >= 4 && screenRect.height() >= 4) {
             const QPointF a = screenToLonLat(screenRect.topLeft());
             const QPointF b = screenToLonLat(screenRect.bottomRight());
-            const double west = qMin(a.x(), b.x());
-            const double east = qMax(a.x(), b.x());
-            const double north = qMax(a.y(), b.y());
-            const double south = qMin(a.y(), b.y());
-            m_selectionLonLat = QRectF(QPointF(west, north), QPointF(east, south));
+            m_selectionLonLat = QRectF(QPointF(qMin(a.x(), b.x()), qMax(a.y(), b.y())),
+                                       QPointF(qMax(a.x(), b.x()), qMin(a.y(), b.y())));
             m_hasSelection = true;
+            updateFocusUtmFromView();
             emit selectionChanged(m_selectionLonLat);
+            if (m_projectionMode == ProjectionMode::UtmFocus)
+                emit projectionChanged();
         } else {
             m_hasSelection = false;
             m_selectionLonLat = QRectF();

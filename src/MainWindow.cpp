@@ -50,12 +50,23 @@ MainWindow::MainWindow(QWidget *parent)
     m_basemapCombo = new QComboBox(settingsBox);
     m_basemapCombo->addItem(tr("OpenStreetMap"), QStringLiteral("osm"));
     m_basemapCombo->addItem(tr("Esri World Imagery"), QStringLiteral("esri"));
-    m_basemapCombo->addItem(tr("Google Maps (TODO — needs API key)"), QStringLiteral("google"));
-    if (auto *model = qobject_cast<QStandardItemModel *>(m_basemapCombo->model())) {
-        if (model->item(2))
-            model->item(2)->setEnabled(false);
-    }
+    m_basemapCombo->addItem(tr("Google Satellite (unofficial)"), QStringLiteral("google_sat"));
+    m_basemapCombo->addItem(tr("Google Terrain (unofficial)"), QStringLiteral("google_terrain"));
     form->addRow(tr("Basemap"), m_basemapCombo);
+
+    m_projectionCombo = new QComboBox(settingsBox);
+    m_projectionCombo->addItem(tr("Web Mercator (EPSG:3857)"),
+                               static_cast<int>(MapWidget::ProjectionMode::WebMercator));
+    m_projectionCombo->addItem(tr("UTM focus (grid; tiles stay Mercator)"),
+                               static_cast<int>(MapWidget::ProjectionMode::UtmFocus));
+    m_projectionCombo->setToolTip(
+        tr("Basemap imagery is always Web Mercator. UTM focus highlights the active zone grid."));
+    form->addRow(tr("Map projection"), m_projectionCombo);
+
+    m_projectionLabel = new QLabel(settingsBox);
+    m_projectionLabel->setWordWrap(true);
+    m_projectionLabel->setStyleSheet(QStringLiteral("QLabel { color: #444; font-size: 11px; }"));
+    form->addRow(tr("Active CRS"), m_projectionLabel);
 
     m_utmCheck = new QCheckBox(tr("Show UTM zones"), settingsBox);
     m_utmCheck->setToolTip(tr("Overlay standard 6° UTM zone boundaries and labels (N/S)."));
@@ -145,7 +156,7 @@ MainWindow::MainWindow(QWidget *parent)
     rightLayout->addWidget(m_progress);
 
     m_statusLabel = new QLabel(
-        tr("Draw a rectangle with right-drag (or Shift+left-drag); drag red handles to resize."),
+        tr("RMB/Shift+LMB select (Ctrl=square); drag inside to move; handles resize (Ctrl=square)."),
         right);
     m_statusLabel->setWordWrap(true);
     rightLayout->addWidget(m_statusLabel);
@@ -157,11 +168,15 @@ MainWindow::MainWindow(QWidget *parent)
     splitter->setSizes({920, 380});
 
     connect(m_map, &MapWidget::selectionChanged, this, &MainWindow::onSelectionChanged);
+    connect(m_map, &MapWidget::projectionChanged, this, &MainWindow::onMapProjectionChanged);
     connect(m_basemapCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onBasemapChanged);
+    connect(m_projectionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onProjectionChanged);
     connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onFormatChanged);
     connect(m_utmCheck, &QCheckBox::toggled, this, &MainWindow::onUtmToggled);
+    updateProjectionLabel();
     connect(browseBtn, &QPushButton::clicked, this, &MainWindow::browseFolder);
     connect(m_downloadBtn, &QPushButton::clicked, this, &MainWindow::downloadSelection);
     connect(m_exporter, &GeoTiffExporter::progress, this, &MainWindow::onExportProgress);
@@ -237,16 +252,38 @@ void MainWindow::updateBasemapInfo()
     m_basemapInfoLabel->setText(Basemap::infoBlock(id));
 }
 
+void MainWindow::updateProjectionLabel()
+{
+    m_projectionLabel->setText(m_map->projectionStatusText());
+}
+
 void MainWindow::onBasemapChanged(int index)
 {
     const QString id = m_basemapCombo->itemData(index).toString();
     m_map->setBasemapId(id);
     updateBasemapInfo();
     if (!Basemap::isSupported(id)) {
-        m_statusLabel->setText(tr("Basemap \"%1\" is not available (Google needs an API key).").arg(id));
+        m_statusLabel->setText(tr("Basemap \"%1\" is not available.").arg(id));
+    } else if (Basemap::isUnofficialGoogle(id)) {
+        m_statusLabel->setText(
+            tr("%1 active — unofficial tile URL (no API key); may break / ToS. Prefer licensed sources.")
+                .arg(Basemap::displayName(id)));
     } else {
         m_statusLabel->setText(tr("%1 basemap active.").arg(Basemap::displayName(id)));
     }
+}
+
+void MainWindow::onProjectionChanged(int index)
+{
+    const auto mode = static_cast<MapWidget::ProjectionMode>(m_projectionCombo->itemData(index).toInt());
+    m_map->setProjectionMode(mode);
+    updateProjectionLabel();
+    m_statusLabel->setText(m_map->projectionStatusText());
+}
+
+void MainWindow::onMapProjectionChanged()
+{
+    updateProjectionLabel();
 }
 
 void MainWindow::onFormatChanged(int)

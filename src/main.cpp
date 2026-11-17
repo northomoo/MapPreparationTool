@@ -90,7 +90,7 @@ int main(int argc, char *argv[])
     preloadOpenSsl();
     QApplication::setApplicationName(QStringLiteral("MapPreparationTool"));
     QApplication::setOrganizationName(QStringLiteral("MapPreparationTool"));
-    QApplication::setApplicationVersion(QStringLiteral("0.2.0"));
+    QApplication::setApplicationVersion(QStringLiteral("0.4.0"));
 
     const QStringList args = app.arguments();
     if (args.contains(QStringLiteral("--smoke-export"))) {

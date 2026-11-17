@@ -7,7 +7,15 @@ namespace Basemap {
 
 inline bool isSupported(const QString &id)
 {
-    return id == QLatin1String("osm") || id == QLatin1String("esri");
+    return id == QLatin1String("osm")
+           || id == QLatin1String("esri")
+           || id == QLatin1String("google_sat")
+           || id == QLatin1String("google_terrain");
+}
+
+inline bool isUnofficialGoogle(const QString &id)
+{
+    return id == QLatin1String("google_sat") || id == QLatin1String("google_terrain");
 }
 
 inline QString displayName(const QString &id)
@@ -16,12 +24,17 @@ inline QString displayName(const QString &id)
         return QStringLiteral("Esri World Imagery");
     if (id == QLatin1String("osm"))
         return QStringLiteral("OpenStreetMap");
+    if (id == QLatin1String("google_sat"))
+        return QStringLiteral("Google Satellite (unofficial)");
+    if (id == QLatin1String("google_terrain"))
+        return QStringLiteral("Google Terrain (unofficial)");
     if (id == QLatin1String("google"))
         return QStringLiteral("Google Maps");
     return id;
 }
 
-// Slippy-map tile URL. Esri uses /tile/{z}/{y}/{x}; OSM uses /{z}/{x}/{y}.png.
+// Slippy-map tile URL.
+// Google mt*.google.com/vt URLs are unofficial (no API key), may break / ToS — use at own risk.
 inline QString tileUrl(const QString &id, int z, int x, int y)
 {
     if (id == QLatin1String("esri")) {
@@ -30,6 +43,16 @@ inline QString tileUrl(const QString &id, int z, int x, int y)
             .arg(z)
             .arg(y)
             .arg(x);
+    }
+    if (id == QLatin1String("google_sat")) {
+        // lyrs=s — satellite. Subdomain rotation mt0–mt3.
+        const int s = (x + y) % 4;
+        return QStringLiteral("https://mt%1.google.com/vt/lyrs=s&x=%2&y=%3&z=%4").arg(s).arg(x).arg(y).arg(z);
+    }
+    if (id == QLatin1String("google_terrain")) {
+        // lyrs=p — terrain + labels (topographic-style). Unofficial.
+        const int s = (x + y) % 4;
+        return QStringLiteral("https://mt%1.google.com/vt/lyrs=p&x=%2&y=%3&z=%4").arg(s).arg(x).arg(y).arg(z);
     }
     return QStringLiteral("https://tile.openstreetmap.org/%1/%2/%3.png").arg(z).arg(x).arg(y);
 }
@@ -40,8 +63,10 @@ inline QString attribution(const QString &id)
         return QStringLiteral(
             "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community");
     }
-    if (id == QLatin1String("google"))
-        return QStringLiteral("Google Maps (not wired — API key required)");
+    if (id == QLatin1String("google_sat") || id == QLatin1String("google_terrain")) {
+        return QStringLiteral(
+            "Google tiles via unofficial URL (no API key) — may break / ToS; prefer official Google Maps Platform");
+    }
     return QStringLiteral("© OpenStreetMap contributors");
 }
 
@@ -54,8 +79,19 @@ inline QString resolutionHints(const QString &id)
             "Recommended export longest side: 1024 / 2048 / 4096 px.\n"
             "For detailed rooftops/roads prefer z16–19 source tiles (small bbox).");
     }
-    if (id == QLatin1String("google")) {
-        return QStringLiteral("Not available in this build.");
+    if (id == QLatin1String("google_sat")) {
+        return QStringLiteral(
+            "UNOFFICIAL — no API key; rate limits / blocks possible.\n"
+            "Typical zooms 0–20; imagery detail often z14–20.\n"
+            "Tile size 256 px. Export 1024 / 2048 / 4096 px.\n"
+            "Keep exports light; do not bulk-scrape.");
+    }
+    if (id == QLatin1String("google_terrain")) {
+        return QStringLiteral(
+            "UNOFFICIAL topographic/terrain style (lyrs=p).\n"
+            "Useful overview zooms z6–14; less detail than satellite at high z.\n"
+            "Tile size 256 px. Export 1024 / 2048 / 4096 px.\n"
+            "May break without notice; prefer licensed sources for production.");
     }
     return QStringLiteral(
         "Slippy zooms 0–19 (OSM cartography).\n"
@@ -72,7 +108,9 @@ inline QString infoBlock(const QString &id)
 
 inline QString userAgent()
 {
-    return QStringLiteral("MapPreparationTool/0.3 (local; Qt; contact: local-dev)");
+    // Browser-like UA improves chance of unofficial Google tile responses.
+    return QStringLiteral(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MapPreparationTool/0.4 (local; Qt)");
 }
 
 } // namespace Basemap
