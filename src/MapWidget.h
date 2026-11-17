@@ -34,6 +34,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
 
 private:
     enum class DragMode { None, Pan, Select };
@@ -45,6 +46,7 @@ private:
     void requestVisibleTiles();
     void fetchTile(int z, int x, int y);
     void drawUtmOverlay(QPainter &p) const;
+    void drawMouseHud(QPainter &p) const;
     static QString tileKey(int z, int x, int y);
 
     QNetworkAccessManager m_nam;
@@ -62,4 +64,7 @@ private:
     QPoint m_selectCurrent;
     bool m_hasSelection = false;
     QRectF m_selectionLonLat; // left=west, top=north, right=east, bottom=south
+
+    bool m_mouseOnMap = false;
+    QPointF m_mouseLonLat; // lon, lat
 };

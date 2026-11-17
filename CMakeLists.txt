@@ -24,6 +24,7 @@ add_executable(MapPreparationTool
     src/GeoTiffExporter.h
     src/GeoTiffExporter.cpp
     src/Basemap.h
+    src/GeoCoords.h
     src/TileMath.h
 )
 

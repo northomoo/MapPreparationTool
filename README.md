@@ -71,7 +71,22 @@ Checkbox **Show UTM zones** draws standard 6° zone meridians, the equator, and 
 
 ## Filename pattern
 
-From the **Name** field: `YYYY-MM-DD-HH-MM-SS_<NAME>.tif` (local time). `<NAME>` is sanitized for filesystem safety (`\ / : * ? " < > |` and control chars → `_`). Filename refreshes when Name changes unless you edit Filename manually; empty filename on download regenerates it.
+From the **Name** field (local time), with a format tag:
+
+- GeoTIFF: `YYYY-MM-DD-HH-MM-SS_<NAME>_GeoTIFF.tif`
+- COG: `YYYY-MM-DD-HH-MM-SS_<NAME>_COG.tif`
+
+`<NAME>` is sanitized for filesystem safety. Filename refreshes when Name or Format changes unless you edit Filename manually; empty/untouched filename on download regenerates it.
+
+## Coordinates HUD & UTM
+
+- **Map top-right:** live mouse position in **WGS84**, **UTM**, and **MGRS** (while the cursor is over the map).
+- **Selection panel:** UTM zone of the selected rectangle (primary = center); if the bbox spans multiple zones, lists them.
+- **Show UTM zones:** optional map overlay of 6° zone boundaries + labels.
+
+## Basemap info panel
+
+Right-side **Basemap info** shows attribution/source notes and typical zoom / export-size hints for the selected basemap.
 
 ## Known limits
 

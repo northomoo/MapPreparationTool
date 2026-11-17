@@ -1,7 +1,9 @@
 #include "MapWidget.h"
 #include "Basemap.h"
+#include "GeoCoords.h"
 #include "TileMath.h"
 
+#include <QEvent>
 #include <QFontMetrics>
 #include <QMouseEvent>
 #include <QNetworkRequest>
@@ -48,6 +50,46 @@ void MapWidget::setShowUtmZones(bool show)
         return;
     m_showUtmZones = show;
     update();
+}
+
+void MapWidget::drawMouseHud(QPainter &p) const
+{
+    if (!m_mouseOnMap)
+        return;
+
+    const double lon = m_mouseLonLat.x();
+    const double lat = m_mouseLonLat.y();
+    const GeoCoords::Utm utm = GeoCoords::wgs84ToUtm(lon, lat);
+    const QString mgrs = GeoCoords::toMgrs(lon, lat, 5);
+
+    const QString wgs = QStringLiteral("WGS84  %1, %2")
+                            .arg(lon, 0, 'f', 6)
+                            .arg(lat, 0, 'f', 6);
+    const QString utmLine = QStringLiteral("UTM    %1").arg(GeoCoords::formatUtm(utm, 1));
+    const QString mgrsLine = QStringLiteral("MGRS   %1").arg(mgrs);
+
+    QFont font = p.font();
+    font.setFamily(QStringLiteral("Consolas"));
+    if (font.family() != QLatin1String("Consolas"))
+        font.setStyleHint(QFont::Monospace);
+    font.setPointSize(9);
+    p.setFont(font);
+    const QFontMetrics fm(font);
+    const int lineH = fm.height() + 2;
+    const int pad = 8;
+    const int textW = qMax(qMax(fm.horizontalAdvance(wgs), fm.horizontalAdvance(utmLine)),
+                           fm.horizontalAdvance(mgrsLine));
+    const int boxW = textW + pad * 2;
+    const int boxH = lineH * 3 + pad * 2;
+    const QRect box(width() - boxW - 10, 10, boxW, boxH);
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 170));
+    p.drawRoundedRect(box, 4, 4);
+    p.setPen(QColor(240, 240, 240));
+    p.drawText(box.left() + pad, box.top() + pad + fm.ascent(), wgs);
+    p.drawText(box.left() + pad, box.top() + pad + lineH + fm.ascent(), utmLine);
+    p.drawText(box.left() + pad, box.top() + pad + lineH * 2 + fm.ascent(), mgrsLine);
 }
 
 void MapWidget::drawUtmOverlay(QPainter &p) const
@@ -228,6 +270,8 @@ void MapWidget::paintEvent(QPaintEvent *)
     if (m_showUtmZones)
         drawUtmOverlay(p);
 
+    drawMouseHud(p);
+
     // Selection rectangle — bright red, thick stroke for visibility.
     QRect selScreen;
     if (m_dragMode == DragMode::Select) {
@@ -309,6 +353,9 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
 
 void MapWidget::mouseMoveEvent(QMouseEvent *event)
 {
+    m_mouseOnMap = true;
+    m_mouseLonLat = screenToLonLat(event->pos());
+
     if (m_dragMode == DragMode::Pan) {
         const QPoint delta = event->pos() - m_lastMousePos;
         m_lastMousePos = event->pos();
@@ -321,7 +368,16 @@ void MapWidget::mouseMoveEvent(QMouseEvent *event)
     } else if (m_dragMode == DragMode::Select) {
         m_selectCurrent = event->pos();
         update();
+    } else {
+        update(); // refresh HUD
     }
+}
+
+void MapWidget::leaveEvent(QEvent *event)
+{
+    QWidget::leaveEvent(event);
+    m_mouseOnMap = false;
+    update();
 }
 
 void MapWidget::mouseReleaseEvent(QMouseEvent *event)

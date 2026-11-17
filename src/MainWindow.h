@@ -22,6 +22,7 @@ public:
 private slots:
     void onSelectionChanged(const QRectF &lonLatRect);
     void onBasemapChanged(int index);
+    void onFormatChanged(int index);
     void onUtmToggled(bool checked);
     void browseFolder();
     void downloadSelection();
@@ -31,9 +32,13 @@ private slots:
 
 private:
     void updateCoordinateLabels(const QRectF &lonLatRect);
+    void updateBasemapInfo();
     void refreshExportFilename();
     static QString sanitizeName(const QString &raw);
-    static QString makeExportFilename(const QString &rawName, const QDateTime &when);
+    static QString formatTag(GeoTiffExporter::Format format);
+    static QString makeExportFilename(const QString &rawName,
+                                      const QDateTime &when,
+                                      GeoTiffExporter::Format format);
     QString buildOutputPath() const;
     int selectedLongestSide() const;
     GeoTiffExporter::Format selectedFormat() const;
@@ -50,12 +55,14 @@ private:
     QLineEdit *m_filenameEdit = nullptr;
     bool m_filenameTouched = false;
 
+    QLabel *m_basemapInfoLabel = nullptr;
     QLabel *m_westLabel = nullptr;
     QLabel *m_eastLabel = nullptr;
     QLabel *m_northLabel = nullptr;
     QLabel *m_southLabel = nullptr;
     QLabel *m_extentLabel = nullptr;
     QLabel *m_metersLabel = nullptr;
+    QLabel *m_utmZoneLabel = nullptr;
     QLabel *m_statusLabel = nullptr;
     QProgressBar *m_progress = nullptr;
     QPushButton *m_downloadBtn = nullptr;

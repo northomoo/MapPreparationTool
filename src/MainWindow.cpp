@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "Basemap.h"
+#include "GeoCoords.h"
 #include "MapWidget.h"
 #include "TileMath.h"
 
@@ -17,6 +18,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QStandardItemModel>
 #include <QStandardPaths>
@@ -27,7 +29,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_exporter(new GeoTiffExporter(this))
 {
     setWindowTitle(tr("MapPreparationTool"));
-    resize(1280, 800);
+    resize(1320, 820);
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
     setCentralWidget(splitter);
@@ -35,7 +37,11 @@ MainWindow::MainWindow(QWidget *parent)
     m_map = new MapWidget(splitter);
     splitter->addWidget(m_map);
 
-    auto *right = new QWidget(splitter);
+    auto *rightScroll = new QScrollArea(splitter);
+    rightScroll->setWidgetResizable(true);
+    rightScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *right = new QWidget(rightScroll);
+    rightScroll->setWidget(right);
     auto *rightLayout = new QVBoxLayout(right);
 
     auto *settingsBox = new QGroupBox(tr("Export settings"), right);
@@ -79,11 +85,6 @@ MainWindow::MainWindow(QWidget *parent)
     m_nameEdit->setText(QStringLiteral("export"));
     form->addRow(tr("Name"), m_nameEdit);
 
-    m_filenameEdit = new QLineEdit(settingsBox);
-    m_filenameEdit->setPlaceholderText(tr("YYYY-MM-DD-HH-MM-SS_<NAME>.tif"));
-    form->addRow(tr("Filename"), m_filenameEdit);
-    refreshExportFilename();
-
     m_formatCombo = new QComboBox(settingsBox);
     m_formatCombo->addItem(tr("GeoTIFF (.tif)"), QStringLiteral("geotiff"));
     m_formatCombo->addItem(tr("Cloud Optimized GeoTIFF (COG)"), QStringLiteral("cog"));
@@ -94,7 +95,22 @@ MainWindow::MainWindow(QWidget *parent)
     }
     form->addRow(tr("Format"), m_formatCombo);
 
+    m_filenameEdit = new QLineEdit(settingsBox);
+    m_filenameEdit->setPlaceholderText(tr("YYYY-MM-DD-HH-MM-SS_<NAME>_GeoTIFF.tif"));
+    form->addRow(tr("Filename"), m_filenameEdit);
+    refreshExportFilename();
+
     rightLayout->addWidget(settingsBox);
+
+    auto *basemapBox = new QGroupBox(tr("Basemap info"), right);
+    auto *basemapLayout = new QVBoxLayout(basemapBox);
+    m_basemapInfoLabel = new QLabel(basemapBox);
+    m_basemapInfoLabel->setWordWrap(true);
+    m_basemapInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_basemapInfoLabel->setStyleSheet(QStringLiteral("QLabel { color: #333; }"));
+    basemapLayout->addWidget(m_basemapInfoLabel);
+    rightLayout->addWidget(basemapBox);
+    updateBasemapInfo();
 
     auto *coordsBox = new QGroupBox(tr("Selection (WGS84 / EPSG:4326)"), right);
     auto *coordsForm = new QFormLayout(coordsBox);
@@ -104,7 +120,9 @@ MainWindow::MainWindow(QWidget *parent)
     m_southLabel = new QLabel(tr("—"), coordsBox);
     m_extentLabel = new QLabel(tr("—"), coordsBox);
     m_metersLabel = new QLabel(tr("—"), coordsBox);
-    for (QLabel *lab : {m_westLabel, m_eastLabel, m_northLabel, m_southLabel, m_extentLabel, m_metersLabel}) {
+    m_utmZoneLabel = new QLabel(tr("—"), coordsBox);
+    for (QLabel *lab : {m_westLabel, m_eastLabel, m_northLabel, m_southLabel,
+                        m_extentLabel, m_metersLabel, m_utmZoneLabel}) {
         lab->setTextInteractionFlags(Qt::TextSelectableByMouse);
         lab->setWordWrap(true);
     }
@@ -114,6 +132,7 @@ MainWindow::MainWindow(QWidget *parent)
     coordsForm->addRow(tr("South"), m_southLabel);
     coordsForm->addRow(tr("Extent (°)"), m_extentLabel);
     coordsForm->addRow(tr("Size (m)"), m_metersLabel);
+    coordsForm->addRow(tr("UTM zone"), m_utmZoneLabel);
     rightLayout->addWidget(coordsBox);
 
     m_downloadBtn = new QPushButton(tr("Download selected rectangle"), right);
@@ -130,14 +149,16 @@ MainWindow::MainWindow(QWidget *parent)
     rightLayout->addWidget(m_statusLabel);
     rightLayout->addStretch(1);
 
-    splitter->addWidget(right);
+    splitter->addWidget(rightScroll);
     splitter->setStretchFactor(0, 4);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({900, 340});
+    splitter->setSizes({920, 380});
 
     connect(m_map, &MapWidget::selectionChanged, this, &MainWindow::onSelectionChanged);
     connect(m_basemapCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onBasemapChanged);
+    connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onFormatChanged);
     connect(m_utmCheck, &QCheckBox::toggled, this, &MainWindow::onUtmToggled);
     connect(browseBtn, &QPushButton::clicked, this, &MainWindow::browseFolder);
     connect(m_downloadBtn, &QPushButton::clicked, this, &MainWindow::downloadSelection);
@@ -185,6 +206,7 @@ void MainWindow::updateCoordinateLabels(const QRectF &r)
         m_southLabel->setText(tr("—"));
         m_extentLabel->setText(tr("—"));
         m_metersLabel->setText(tr("—"));
+        m_utmZoneLabel->setText(tr("—"));
         return;
     }
     const double dLon = r.right() - r.left();
@@ -202,18 +224,33 @@ void MainWindow::updateCoordinateLabels(const QRectF &r)
     m_metersLabel->setText(
         tr("Width %1\nHeight %2\nDiagonal %3\nArea ≈ %4\n(haversine W–E @ mid-lat / N–S @ mid-lon)")
             .arg(fmtM(m.widthM), fmtM(m.heightM), fmtM(m.diagonalM), fmtArea(m.areaM2)));
+
+    const GeoCoords::SelectionZones zones = GeoCoords::zonesForRect(r);
+    m_utmZoneLabel->setText(zones.summary);
+}
+
+void MainWindow::updateBasemapInfo()
+{
+    const QString id = m_basemapCombo->currentData().toString();
+    m_basemapInfoLabel->setText(Basemap::infoBlock(id));
 }
 
 void MainWindow::onBasemapChanged(int index)
 {
     const QString id = m_basemapCombo->itemData(index).toString();
     m_map->setBasemapId(id);
+    updateBasemapInfo();
     if (!Basemap::isSupported(id)) {
         m_statusLabel->setText(tr("Basemap \"%1\" is not available (Google needs an API key).").arg(id));
     } else {
-        m_statusLabel->setText(tr("%1 basemap active. %2")
-                                   .arg(Basemap::displayName(id), Basemap::attribution(id)));
+        m_statusLabel->setText(tr("%1 basemap active.").arg(Basemap::displayName(id)));
     }
+}
+
+void MainWindow::onFormatChanged(int)
+{
+    if (!m_filenameTouched)
+        refreshExportFilename();
 }
 
 void MainWindow::onUtmToggled(bool checked)
@@ -232,11 +269,9 @@ void MainWindow::browseFolder()
 QString MainWindow::sanitizeName(const QString &raw)
 {
     QString s = raw.trimmed();
-    // Replace path separators and Windows-forbidden characters with '_'.
     static const QRegularExpression bad(QStringLiteral(R"([\\/:*?"<>|\x00-\x1F]+)"));
     s.replace(bad, QStringLiteral("_"));
     s.replace(QLatin1Char(' '), QLatin1Char('_'));
-    // Collapse repeats and trim dots/underscores from ends.
     static const QRegularExpression multiUnderscore(QStringLiteral("_{2,}"));
     s.replace(multiUnderscore, QStringLiteral("_"));
     while (s.startsWith(QLatin1Char('.')) || s.startsWith(QLatin1Char('_')))
@@ -250,16 +285,26 @@ QString MainWindow::sanitizeName(const QString &raw)
     return s;
 }
 
-QString MainWindow::makeExportFilename(const QString &rawName, const QDateTime &when)
+QString MainWindow::formatTag(GeoTiffExporter::Format format)
+{
+    return (format == GeoTiffExporter::Format::Cog) ? QStringLiteral("COG")
+                                                    : QStringLiteral("GeoTIFF");
+}
+
+QString MainWindow::makeExportFilename(const QString &rawName,
+                                       const QDateTime &when,
+                                       GeoTiffExporter::Format format)
 {
     const QString stamp = when.toString(QStringLiteral("yyyy-MM-dd-HH-mm-ss"));
     const QString name = sanitizeName(rawName);
-    return QStringLiteral("%1_%2.tif").arg(stamp, name);
+    return QStringLiteral("%1_%2_%3.tif").arg(stamp, name, formatTag(format));
 }
 
 void MainWindow::refreshExportFilename()
 {
-    m_filenameEdit->setText(makeExportFilename(m_nameEdit->text(), QDateTime::currentDateTime()));
+    m_filenameEdit->setText(makeExportFilename(m_nameEdit->text(),
+                                               QDateTime::currentDateTime(),
+                                               selectedFormat()));
     m_filenameTouched = false;
 }
 
@@ -267,7 +312,7 @@ QString MainWindow::buildOutputPath() const
 {
     QString name = m_filenameEdit->text().trimmed();
     if (name.isEmpty())
-        name = makeExportFilename(m_nameEdit->text(), QDateTime::currentDateTime());
+        name = makeExportFilename(m_nameEdit->text(), QDateTime::currentDateTime(), selectedFormat());
     if (!name.endsWith(QLatin1String(".tif"), Qt::CaseInsensitive)
         && !name.endsWith(QLatin1String(".tiff"), Qt::CaseInsensitive)) {
         name += QStringLiteral(".tif");
@@ -313,7 +358,6 @@ void MainWindow::downloadSelection()
         return;
     }
 
-    // Refresh timestamped filename if the user left it empty or never edited it.
     if (m_filenameEdit->text().trimmed().isEmpty() || !m_filenameTouched)
         refreshExportFilename();
 
