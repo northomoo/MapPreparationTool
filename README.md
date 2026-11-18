@@ -7,7 +7,7 @@ Local Qt 5.15 Widgets app for selecting a map rectangle and exporting a georefer
 | Target | Path | Role |
 |--------|------|------|
 | **MapPreparationCore** | `core/` | Algorithms, coords (UTM/MGRS), tile math, GeoTIFF/COG export, OpenSSL preload, smoke helper — **no Widgets UI** |
-| **MapPreparationUi** | `ui/` | `MapPreparationWidget` (Qt Designer `.ui`) + `MapWidget` slippy map |
+| **MapPreparationUi** | `ui/` | `MapPreparationWidget` (Qt Designer `.ui`) + `MapWidget` (Mercator) + `UtmMapWidget` (warped UTM) |
 | **MapPreparationTool** | `app/main.cpp` | Thin app: QApplication + show widget; `--smoke-export` flags |
 
 Style (touched C++): `QStringLiteral`, Allman braces, 2-space indent.
@@ -60,9 +60,9 @@ Smoke tests:
 ## Usage
 
 1. **Basemap list** (left, **global** — outside tabs): check / reorder / right-click info + **opacity slider+%**. Top checked = download source.  
-2. **Tabs** (map only): Web Mercator · UTM scaffold.  
-3. **Draw:** 1st **double-click** start → move (**no button hold**) → 2nd **double-click** finish. After commit, optional prompt to configure **UTM tab**. **Ctrl**=square, **Esc** cancels.  
-4. **Pan:** **LMB-drag** on empty map, or Space+left / MMB / RMB. Handles/body resize/move after commit.  
+2. **Tabs** (map only): Web Mercator · **UTM** (true on-the-fly warp of checked basemap(s)).  
+3. **Draw:** 1st **double-click** start → move (**no button hold**) → 2nd **double-click** finish. After commit, optional prompt to **Adapt UTM tab** (set EPSG, fit, warp). **Ctrl**=square, **Esc** cancels.  
+4. **Pan:** **LMB-drag** on empty map, or Space+left / MMB / RMB. Handles/body resize/move after commit. Tab 2: LMB pan + wheel zoom in UTM meters.  
 5. **Format** defaults to **COG**. KML ring Copy / Apply.  
 6. Download CRS / Detail Level / Name → Download.
 
@@ -112,11 +112,20 @@ Besides WGS84 corners, the panel shows **width / height / diagonal (m)** via hav
 
 ## Map projection
 
-- Basemap **tiles are always Web Mercator (EPSG:3857)**.
-- UI shows **Active CRS** and a map badge.
-- **UTM focus** mode highlights the current UTM zone + ~100 km grid (practical overlay). It does **not** reproject imagery into true UTM (would require warping every tile).
+- **Tab 1** basemap tiles stay **Web Mercator (EPSG:3857)** slippy.
+- **Tab 2 (UTM)** fetches Mercator tiles covering the UTM viewport, then **CPU-warps** them into the selection zone CRS (EPSG 326xx/327xx) — QGIS-style on-the-fly reproject for display (no GDAL).
+- UI shows **Active CRS** / Tab 2 status. Tab 1 still has optional **UTM focus** grid overlays on Mercator tiles.
 
-## UTM overlay
+### Tab 2 warp (how it works)
+
+1. Camera is in **UTM meters** (center easting/northing + meters/pixel).
+2. Geographic bbox covering the UTM view → choose slippy zoom ≈ view m/px.
+3. Download ≤ **64** Mercator tiles; stitch; for each output pixel: UTM → lon/lat → Mercator mosaic sample (**bilinear**).
+4. Checked basemap layers composite bottom→top with opacity; last warped patch is cached and repositioned while pan/zoom debounces (~180 ms).
+
+**Limits / tradeoffs:** viewport-sized mosaic only (no full-planet UTM cache); >64 source tiles → zoom in; CPU warp can hitch on large canvases; export GeoTIFF pixels remain Mercator-native (UTM tags axis-aligned, no export warp).
+
+## UTM overlay (Tab 1)
 
 Checkbox **Show UTM zones** draws standard 6° zone meridians, the equator, and `NN`/`NS` labels. Lightweight native paint (no WebEngine). Norway/Svalbard exceptions not modeled.
 
@@ -146,21 +155,21 @@ Example: `2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif`
 
 ## Panels
 
-- **Left (Web Mercator tab):** basemap list (check / reorder / context menu)  
-- **Center:** map canvas  
+- **Left:** basemap list (check / reorder / context menu) — global for both tabs  
+- **Center:** Tab 1 Mercator / Tab 2 UTM-warped canvas  
 - **Right (top → bottom):** Map view (Zoom / projection / download source) → Selection (incl. KML) → Export settings  
-- **UTM tab:** scaffold placeholder (no warped map yet)
 
 ## Known limits
 
 | Topic | Status |
 |--------|--------|
 | Map engine | Native tiles, not Leaflet/WebEngine |
-| Google basemap | Deferred |
+| Google basemap | Unofficial URLs |
 | JPG export | Disabled/TODO |
 | COG compression | Uncompressed tiles only |
-| Tile cap | Max **256** tiles per export |
-| UTM | Standard 6° grid only |
+| Tile cap | Max **256** tiles per export; **64** Mercator tiles per UTM viewport warp |
+| UTM display | True warp on Tab 2 (AOI viewport); standard 6° zones only |
+| UTM export | Tags only (no pixel warp) |
 
 ## Project layout
 
@@ -168,12 +177,8 @@ Example: `2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif`
 MapPreparationTool/
   CMakeLists.txt
   README.md
-  src/
-    main.cpp
-    MainWindow.*
-    MapWidget.*
-    GeoTiffExporter.*
-    Basemap.h
-    TileMath.h
+  app/main.cpp
+  core/   MapPreparationCore (GeoCoords, UtmBasemapEngine, export…)
+  ui/     MapPreparationUi (MapWidget, UtmMapWidget, forms…)
   third_party/openssl-1.1/bin/
 ```

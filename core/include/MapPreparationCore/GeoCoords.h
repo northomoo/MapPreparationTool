@@ -60,6 +60,103 @@ inline QPointF lonLatToWebMercator(double lonDeg, double latDeg)
   return QPointF(x, y);
 }
 
+inline QPointF webMercatorToLonLat(double x, double y)
+{
+  constexpr double R = 6378137.0;
+  const double lon = qRadiansToDegrees(x / R);
+  const double lat = qRadiansToDegrees(2.0 * std::atan(std::exp(y / R)) - M_PI / 2.0);
+  return QPointF(lon, lat);
+}
+
+inline bool parseUtmEpsg(int epsg, int *zoneOut, bool *northernOut)
+{
+  if (epsg >= 32601 && epsg <= 32660)
+  {
+    if (zoneOut)
+    {
+      *zoneOut = epsg - 32600;
+    }
+    if (northernOut)
+    {
+      *northernOut = true;
+    }
+    return true;
+  }
+  if (epsg >= 32701 && epsg <= 32760)
+  {
+    if (zoneOut)
+    {
+      *zoneOut = epsg - 32700;
+    }
+    if (northernOut)
+    {
+      *northernOut = false;
+    }
+    return true;
+  }
+  return false;
+}
+
+// UTM → WGS84 (Snyder / USGS Bulletin 1532 inverse).
+inline QPointF utmToLonLat(double easting, double northing, int zone, bool northern)
+{
+  zone = qBound(1, zone, 60);
+  constexpr double a = 6378137.0;
+  constexpr double f = 1.0 / 298.257223563;
+  constexpr double k0 = 0.9996;
+  const double e2 = f * (2.0 - f);
+  const double e1 = (1.0 - std::sqrt(1.0 - e2)) / (1.0 + std::sqrt(1.0 - e2));
+  const double ep2 = e2 / (1.0 - e2);
+
+  double x = easting - 500000.0;
+  double y = northing;
+  if (!northern)
+  {
+    y -= 10000000.0;
+  }
+
+  const double e4 = e2 * e2;
+  const double e6 = e4 * e2;
+  const double M = y / k0;
+  const double mu = M / (a * (1.0 - e2 / 4.0 - 3.0 * e4 / 64.0 - 5.0 * e6 / 256.0));
+  const double e1_2 = e1 * e1;
+  const double e1_3 = e1_2 * e1;
+  const double e1_4 = e1_2 * e1_2;
+  const double phi1 = mu
+    + (3.0 * e1 / 2.0 - 27.0 * e1_3 / 32.0) * std::sin(2.0 * mu)
+    + (21.0 * e1_2 / 16.0 - 55.0 * e1_4 / 32.0) * std::sin(4.0 * mu)
+    + (151.0 * e1_3 / 96.0) * std::sin(6.0 * mu)
+    + (1097.0 * e1_4 / 512.0) * std::sin(8.0 * mu);
+
+  const double sinPhi = std::sin(phi1);
+  const double cosPhi = std::cos(phi1);
+  const double tanPhi = std::tan(phi1);
+  const double N1 = a / std::sqrt(1.0 - e2 * sinPhi * sinPhi);
+  const double T1 = tanPhi * tanPhi;
+  const double C1 = ep2 * cosPhi * cosPhi;
+  const double R1 = a * (1.0 - e2) / std::pow(1.0 - e2 * sinPhi * sinPhi, 1.5);
+  const double D = x / (N1 * k0);
+  const double D2 = D * D;
+  const double D3 = D2 * D;
+  const double D4 = D2 * D2;
+  const double D5 = D4 * D;
+  const double D6 = D4 * D2;
+
+  const double lat = phi1
+    - (N1 * tanPhi / R1)
+        * (D2 / 2.0
+           - (5.0 + 3.0 * T1 + 10.0 * C1 - 4.0 * C1 * C1 - 9.0 * ep2) * D4 / 24.0
+           + (61.0 + 90.0 * T1 + 298.0 * C1 + 45.0 * T1 * T1 - 252.0 * ep2 - 3.0 * C1 * C1)
+                 * D6 / 720.0);
+  const double lon0 = qDegreesToRadians(-183.0 + 6.0 * zone);
+  const double lon = lon0
+    + (D - (1.0 + 2.0 * T1 + C1) * D3 / 6.0
+       + (5.0 - 2.0 * C1 + 28.0 * T1 - 3.0 * C1 * C1 + 8.0 * ep2 + 24.0 * T1 * T1) * D5 / 120.0)
+          / cosPhi;
+
+  return QPointF(qRadiansToDegrees(lon), qRadiansToDegrees(lat));
+}
+
 inline char latitudeBand(double latDeg)
 {
   // MGRS latitude bands C–X (omit I, O), 8° each from 80°S to 84°N.

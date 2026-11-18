@@ -2,6 +2,7 @@ add_library(MapPreparationCore STATIC
   src/GeoTiffExporter.cpp
   src/OpenSslPreload.cpp
   src/SmokeExport.cpp
+  src/UtmBasemapEngine.cpp
   include/MapPreparationCore/Basemap.h
   include/MapPreparationCore/GeoCoords.h
   include/MapPreparationCore/KmlCoords.h
@@ -9,6 +10,7 @@ add_library(MapPreparationCore STATIC
   include/MapPreparationCore/GeoTiffExporter.h
   include/MapPreparationCore/OpenSslPreload.h
   include/MapPreparationCore/SmokeExport.h
+  include/MapPreparationCore/UtmBasemapEngine.h
 )
 
 add_library(MapPreparation::Core ALIAS MapPreparationCore)

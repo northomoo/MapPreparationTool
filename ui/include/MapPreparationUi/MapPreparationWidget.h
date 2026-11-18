@@ -9,6 +9,7 @@
 #include <memory>
 
 class MapWidget;
+class UtmMapWidget;
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
@@ -138,5 +139,5 @@ private:
 
   bool m_exporting = false;
   int m_utmTabEpsg = 0; // last configured Tab-2 UTM EPSG (0 = none)
-  QLabel *m_utmPlaceholder = nullptr;
+  UtmMapWidget *m_utmMap = nullptr;
 };

@@ -1,7 +1,9 @@
 add_library(MapPreparationUi STATIC
   src/MapWidget.cpp
+  src/UtmMapWidget.cpp
   src/MapPreparationWidget.cpp
   include/MapPreparationUi/MapWidget.h
+  include/MapPreparationUi/UtmMapWidget.h
   include/MapPreparationUi/MapPreparationWidget.h
   forms/MapPreparationWidget.ui
 )

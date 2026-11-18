@@ -66,22 +66,14 @@
        </layout>
       </widget>
       <widget class="QWidget" name="utmTab">
-       <attribute name="title"><string>UTM (scaffold)</string></attribute>
+       <attribute name="title"><string>UTM</string></attribute>
        <layout class="QVBoxLayout" name="utmTabLayout">
         <property name="leftMargin"><number>0</number></property>
         <property name="topMargin"><number>0</number></property>
         <property name="rightMargin"><number>0</number></property>
         <property name="bottomMargin"><number>0</number></property>
         <item>
-         <widget class="QLabel" name="utmPlaceholder">
-          <property name="alignment"><set>Qt::AlignCenter</set></property>
-          <property name="wordWrap"><bool>true</bool></property>
-          <property name="styleSheet"><string>color:#444; font-size:14px; padding:24px;</string></property>
-          <property name="text"><string>UTM projection view — scaffold only.
-
-Basemap tiles remain Web Mercator. A dedicated UTM-warped map canvas is not implemented yet.
-Use Download CRS = UTM on the right for GeoTIFF tags, and Web Mercator tab for interactive selection.</string></property>
-         </widget>
+         <widget class="UtmMapWidget" name="utmMapWidget" native="true"/>
         </item>
        </layout>
       </widget>
@@ -217,6 +209,12 @@ Use Download CRS = UTM on the right for GeoTIFF tags, and Web Mercator tab for i
    <class>MapWidget</class>
    <extends>QWidget</extends>
    <header>MapPreparationUi/MapWidget.h</header>
+   <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>UtmMapWidget</class>
+   <extends>QWidget</extends>
+   <header>MapPreparationUi/UtmMapWidget.h</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

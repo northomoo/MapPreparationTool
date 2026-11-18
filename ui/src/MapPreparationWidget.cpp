@@ -5,6 +5,7 @@
 #include <MapPreparationCore/KmlCoords.h>
 #include <MapPreparationCore/TileMath.h>
 #include <MapPreparationUi/MapWidget.h>
+#include <MapPreparationUi/UtmMapWidget.h>
 
 #include <QAbstractItemModel>
 #include <QApplication>
@@ -97,6 +98,14 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   connect(m_map, &MapWidget::projectionChanged, this, &MapPreparationWidget::onMapProjectionChanged);
   connect(m_map, &MapWidget::zoomChanged, this, &MapPreparationWidget::onMapZoomChanged);
   connect(m_map, &MapWidget::layersChanged, this, &MapPreparationWidget::onMapLayersChanged);
+  if (m_utmMap)
+  {
+    connect(m_utmMap, &UtmMapWidget::statusMessage, this, [this](const QString &msg)
+    {
+      m_statusLabel->setText(msg);
+    });
+    connect(m_utmMap, &UtmMapWidget::crsChanged, this, &MapPreparationWidget::updateProjectionLabel);
+  }
   connect(m_projectionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
           this, &MapPreparationWidget::onProjectionChanged);
   connect(m_zoomCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -175,7 +184,7 @@ void MapPreparationWidget::wireUiPointers()
   m_downloadBtn = ui->downloadBtn;
   m_progress = ui->progress;
   m_statusLabel = ui->statusLabel;
-  m_utmPlaceholder = ui->utmPlaceholder;
+  m_utmMap = ui->utmMapWidget;
 }
 
 void MapPreparationWidget::populateStaticCombos()
@@ -247,6 +256,10 @@ void MapPreparationWidget::applyBasemapListToMap()
     layers.push_back(layer);
   }
   m_map->setLayers(layers);
+  if (m_utmMap)
+  {
+    m_utmMap->setLayers(layers);
+  }
   updateDownloadSourceLabel();
   rebuildZoomCombo();
   rebuildDetailLevelCombo();
@@ -354,6 +367,10 @@ void MapPreparationWidget::onBasemapContextMenu(const QPoint &pos)
 
 void MapPreparationWidget::onMapLayersChanged()
 {
+  if (m_utmMap)
+  {
+    m_utmMap->setLayers(m_map->layers());
+  }
   updateDownloadSourceLabel();
   rebuildZoomCombo();
   rebuildDetailLevelCombo();
@@ -368,6 +385,17 @@ void MapPreparationWidget::onSelectionChanged(const QRectF &lonLatRect)
 {
   updateCoordinateLabels(lonLatRect);
   updateExportCrsCombo(lonLatRect);
+  if (m_utmMap)
+  {
+    if (TileMath::isValidLonLatRect(lonLatRect))
+    {
+      m_utmMap->setSelectionLonLat(lonLatRect);
+    }
+    else
+    {
+      m_utmMap->clearSelection();
+    }
+  }
   if (!m_filenameTouched)
   {
     refreshExportFilename();
@@ -394,10 +422,9 @@ void MapPreparationWidget::onSelectionCommitted(const QRectF &lonLatRect)
   const QString msg = tr(
     "Adapt UTM tab to this selection?\n\n"
     "Selection primary zone: UTM %1 (EPSG:%2).\n\n"
-    "Yes will switch to Tab 2 (UTM), set map projection to UTM focus for that zone, "
-    "prefer Download CRS EPSG:%2, and refresh Tab 2 status.\n\n"
-    "Note: basemap tiles stay Web Mercator — there is no true UTM tile warp yet; "
-    "Tab 2 records the zone/EPSG and enables UTM focus overlays on the Mercator canvas.")
+    "Yes will switch to Tab 2, set EPSG:%2, warp checked basemap(s) into that UTM CRS, "
+    "fit the view to the selection, and prefer Download CRS EPSG:%2.\n\n"
+    "Tab 1 (Web Mercator) is unchanged.")
     .arg(zones.primary)
     .arg(zones.primaryEpsg);
 
@@ -427,24 +454,13 @@ void MapPreparationWidget::configureUtmTabForSelection(const QRectF &lonLatRect)
   }
   m_utmTabEpsg = zones.primaryEpsg;
 
-  // Switch to UTM tab and re-init view state for this zone.
   ui->mapTabs->setCurrentWidget(ui->utmTab);
   updateUtmTabStatus(zones.primaryEpsg, zones.primary);
 
-  // Map engine: UTM focus mode + zone overlay (tiles remain Mercator).
-  const int utmIdx = m_projectionCombo->findData(
-    static_cast<int>(MapWidget::ProjectionMode::UtmFocus));
-  if (utmIdx >= 0)
+  if (m_utmMap)
   {
-    m_projectionCombo->setCurrentIndex(utmIdx);
-  }
-  else
-  {
-    m_map->setProjectionMode(MapWidget::ProjectionMode::UtmFocus);
-  }
-  if (!m_utmCheck->isChecked())
-  {
-    m_utmCheck->setChecked(true);
+    m_utmMap->setLayers(m_map->layers());
+    m_utmMap->configureForSelection(lonLatRect);
   }
 
   // Prefer matching Download CRS for export tags.
@@ -462,29 +478,13 @@ void MapPreparationWidget::configureUtmTabForSelection(const QRectF &lonLatRect)
   }
 
   m_statusLabel->setText(
-    tr("UTM tab configured for UTM %1 / EPSG:%2 (focus overlays; tiles still Web Mercator).")
+    tr("UTM tab configured for UTM %1 / EPSG:%2 — warping Mercator tiles into UTM.")
       .arg(zones.primary)
       .arg(zones.primaryEpsg));
 }
 
 void MapPreparationWidget::updateUtmTabStatus(int epsg, const QString &zoneLabel)
 {
-  if (!m_utmPlaceholder)
-  {
-    return;
-  }
-  m_utmPlaceholder->setText(
-    tr("UTM tab — configured for selection zone\n\n"
-       "Zone: UTM %1\n"
-       "EPSG: %2\n\n"
-       "State: UTM focus mode + zone overlay on the Web Mercator canvas.\n"
-       "Basemap tiles are NOT reprojected into UTM yet (scaffold).\n"
-       "Download CRS can tag GeoTIFF/COG as EPSG:%2 (axis-aligned bbox, no warp).\n\n"
-       "Use the Web Mercator tab for interactive pan/select; this tab tracks the "
-       "chosen UTM zone for the current preparation workflow.")
-      .arg(zoneLabel)
-      .arg(epsg));
-  // Tab title reflects active EPSG when configured.
   const int utmIndex = ui->mapTabs->indexOf(ui->utmTab);
   if (utmIndex >= 0)
   {
@@ -634,7 +634,12 @@ void MapPreparationWidget::applyKmlRing()
 
 void MapPreparationWidget::updateProjectionLabel()
 {
-  m_projectionLabel->setText(m_map->projectionStatusText());
+  QString text = m_map->projectionStatusText();
+  if (m_utmMap && m_utmTabEpsg > 0)
+  {
+    text += QStringLiteral("\nTab 2: %1").arg(m_utmMap->statusText());
+  }
+  m_projectionLabel->setText(text);
 }
 
 void MapPreparationWidget::rebuildZoomCombo()
