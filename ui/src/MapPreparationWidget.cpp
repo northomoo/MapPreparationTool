@@ -12,9 +12,11 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
-#include <QInputDialog>
+#include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -30,11 +32,14 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSlider>
+#include <QSpinBox>
 #include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QVBoxLayout>
 #include <cmath>
 
 MapPreparationWidget::MapPreparationWidget(QWidget *parent)
@@ -82,12 +87,10 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   updateExportCrsCombo(QRectF());
   refreshExportFilename();
 
-  ui->mainSplitter->setStretchFactor(0, 4);
-  ui->mainSplitter->setStretchFactor(1, 1);
-  ui->mainSplitter->setSizes({1000, 380});
-  ui->mapSplitter->setStretchFactor(0, 0);
-  ui->mapSplitter->setStretchFactor(1, 1);
-  ui->mapSplitter->setSizes({220, 780});
+  ui->mainSplitter->setStretchFactor(0, 0);
+  ui->mainSplitter->setStretchFactor(1, 4);
+  ui->mainSplitter->setStretchFactor(2, 1);
+  ui->mainSplitter->setSizes({220, 780, 380});
 
   connect(m_map, &MapWidget::selectionChanged, this, &MapPreparationWidget::onSelectionChanged);
   connect(m_map, &MapWidget::projectionChanged, this, &MapPreparationWidget::onMapProjectionChanged);
@@ -286,7 +289,7 @@ void MapPreparationWidget::onBasemapContextMenu(const QPoint &pos)
   const QString id = item->data(Qt::UserRole).toString();
   QMenu menu(this);
   QAction *infoAct = menu.addAction(tr("Show basemap info…"));
-  QAction *opacityAct = menu.addAction(tr("Set transparency…"));
+  QAction *opacityAct = menu.addAction(tr("Set opacity…"));
   QAction *chosen = menu.exec(m_basemapList->mapToGlobal(pos));
   if (chosen == infoAct)
   {
@@ -303,20 +306,45 @@ void MapPreparationWidget::onBasemapContextMenu(const QPoint &pos)
         break;
       }
     }
-    bool ok = false;
-    const int pct = QInputDialog::getInt(this,
-                                         tr("Transparency"),
-                                         tr("Opacity for %1 (0–100%):").arg(Basemap::displayName(id)),
-                                         qRound(current * 100.0),
-                                         0,
-                                         100,
-                                         1,
-                                         &ok);
-    if (ok)
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Opacity — %1").arg(Basemap::displayName(id)));
+    auto *layout = new QVBoxLayout(&dlg);
+    layout->addWidget(new QLabel(tr("Opacity (0% = transparent, 100% = opaque)"), &dlg));
+    auto *row = new QHBoxLayout();
+    auto *slider = new QSlider(Qt::Horizontal, &dlg);
+    slider->setRange(0, 100);
+    slider->setValue(qRound(current * 100.0));
+    auto *spin = new QSpinBox(&dlg);
+    spin->setRange(0, 100);
+    spin->setSuffix(QStringLiteral("%"));
+    spin->setValue(slider->value());
+    row->addWidget(slider, 1);
+    row->addWidget(spin);
+    layout->addLayout(row);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    layout->addWidget(buttons);
+    connect(slider, &QSlider::valueChanged, spin, &QSpinBox::setValue);
+    connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), slider, &QSlider::setValue);
+    // Live preview on the map while adjusting.
+    connect(slider, &QSlider::valueChanged, this, [this, id](int pct)
     {
       m_map->setLayerOpacity(id, pct / 100.0);
-      item->setToolTip(tr("Opacity %1% — right-click for info / transparency").arg(pct));
+    });
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    const int startPct = slider->value();
+    if (dlg.exec() == QDialog::Accepted)
+    {
+      const int pct = slider->value();
+      m_map->setLayerOpacity(id, pct / 100.0);
+      item->setToolTip(tr("Opacity %1% — right-click for info / opacity").arg(pct));
       m_statusLabel->setText(tr("%1 opacity set to %2%.").arg(Basemap::displayName(id)).arg(pct));
+    }
+    else
+    {
+      m_map->setLayerOpacity(id, startPct / 100.0);
     }
   }
 }

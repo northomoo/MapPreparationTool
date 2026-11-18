@@ -21,56 +21,57 @@
    <item>
     <widget class="QSplitter" name="mainSplitter">
      <property name="orientation"><enum>Qt::Horizontal</enum></property>
+     <widget class="QWidget" name="basemapListPanel">
+      <property name="minimumWidth"><number>180</number></property>
+      <property name="maximumWidth"><number>280</number></property>
+      <layout class="QVBoxLayout" name="basemapListLayout">
+       <property name="leftMargin"><number>4</number></property>
+       <property name="topMargin"><number>4</number></property>
+       <property name="rightMargin"><number>4</number></property>
+       <property name="bottomMargin"><number>4</number></property>
+       <item>
+        <widget class="QLabel" name="basemapListCaption">
+         <property name="text"><string>Basemaps</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="basemapListHint">
+         <property name="wordWrap"><bool>true</bool></property>
+         <property name="styleSheet"><string>color:#555; font-size:11px;</string></property>
+         <property name="text"><string>Global layer list (shared by tabs). Check = visible. Top = download source. Drag to reorder. Right-click for info &amp; opacity.</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QListWidget" name="basemapList">
+         <property name="dragDropMode"><enum>QAbstractItemView::InternalMove</enum></property>
+         <property name="defaultDropAction"><enum>Qt::MoveAction</enum></property>
+         <property name="alternatingRowColors"><bool>true</bool></property>
+         <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
      <widget class="QTabWidget" name="mapTabs">
       <property name="currentIndex"><number>0</number></property>
       <widget class="QWidget" name="mercatorTab">
        <attribute name="title"><string>Web Mercator</string></attribute>
-       <layout class="QHBoxLayout" name="mercatorLayout">
+       <layout class="QVBoxLayout" name="mercatorLayout">
         <property name="leftMargin"><number>0</number></property>
         <property name="topMargin"><number>0</number></property>
         <property name="rightMargin"><number>0</number></property>
         <property name="bottomMargin"><number>0</number></property>
         <item>
-         <widget class="QSplitter" name="mapSplitter">
-          <property name="orientation"><enum>Qt::Horizontal</enum></property>
-          <widget class="QWidget" name="basemapListPanel">
-           <property name="minimumWidth"><number>180</number></property>
-           <property name="maximumWidth"><number>280</number></property>
-           <layout class="QVBoxLayout" name="basemapListLayout">
-            <property name="leftMargin"><number>4</number></property>
-            <property name="topMargin"><number>4</number></property>
-            <property name="rightMargin"><number>4</number></property>
-            <property name="bottomMargin"><number>4</number></property>
-            <item>
-             <widget class="QLabel" name="basemapListCaption">
-              <property name="text"><string>Basemaps</string></property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="basemapListHint">
-              <property name="wordWrap"><bool>true</bool></property>
-              <property name="styleSheet"><string>color:#555; font-size:11px;</string></property>
-              <property name="text"><string>Check = visible. Top = topmost / download source. Drag to reorder. Right-click for info &amp; transparency.</string></property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QListWidget" name="basemapList">
-              <property name="dragDropMode"><enum>QAbstractItemView::InternalMove</enum></property>
-              <property name="defaultDropAction"><enum>Qt::MoveAction</enum></property>
-              <property name="alternatingRowColors"><bool>true</bool></property>
-              <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
-             </widget>
-            </item>
-           </layout>
-          </widget>
-          <widget class="MapWidget" name="mapWidget" native="true"/>
-         </widget>
+         <widget class="MapWidget" name="mapWidget" native="true"/>
         </item>
        </layout>
       </widget>
       <widget class="QWidget" name="utmTab">
        <attribute name="title"><string>UTM (scaffold)</string></attribute>
        <layout class="QVBoxLayout" name="utmTabLayout">
+        <property name="leftMargin"><number>0</number></property>
+        <property name="topMargin"><number>0</number></property>
+        <property name="rightMargin"><number>0</number></property>
+        <property name="bottomMargin"><number>0</number></property>
         <item>
          <widget class="QLabel" name="utmPlaceholder">
           <property name="alignment"><set>Qt::AlignCenter</set></property>
@@ -195,7 +196,7 @@ Use Download CRS = UTM on the right for GeoTIFF tags, and Web Mercator tab for i
         <item>
          <widget class="QLabel" name="statusLabel">
           <property name="wordWrap"><bool>true</bool></property>
-          <property name="text"><string>Double-click+drag draws rectangle; Space/MMB/RMB pans; handles resize; Ctrl=square.</string></property>
+          <property name="text"><string>Double-click start → move (no button) → double-click finish. Space/MMB/RMB pan. Handles resize. Ctrl=square. Esc cancels.</string></property>
          </widget>
         </item>
         <item>

@@ -149,6 +149,8 @@ private:
   void drawExtentLabel(QPainter &p, const QRect &selScreen) const;
   void drawProjectionBadge(QPainter &p) const;
   void beginSelectAt(const QPoint &pos);
+  void commitSelectAt(const QPoint &pos, bool square);
+  void cancelSelect();
   static QString tileKey(const QString &basemapId, int z, int x, int y);
   static QString formatExtentKm(double widthM, double heightM);
 

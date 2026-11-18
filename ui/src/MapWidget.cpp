@@ -985,7 +985,7 @@ void MapWidget::paintEvent(QPaintEvent *)
 
   p.setPen(QColor(220, 220, 220));
   p.drawText(8, 18,
-         tr("Double-click+drag: draw  |  Space/MMB/RMB: pan  |  Handles/body: resize/move  |  Ctrl: square  |  Wheel: z%1")
+         tr("2×click start → move → 2×click finish  |  Space/MMB/RMB pan  |  Handles move  |  Ctrl square  |  Esc cancel  |  z%1")
            .arg(m_zoom));
 
   const QString activeId = basemapId();
@@ -1041,11 +1041,19 @@ void MapWidget::wheelEvent(QWheelEvent *event)
 
 void MapWidget::keyPressEvent(QKeyEvent *event)
 {
+  if (event->key() == Qt::Key_Escape && m_dragMode == DragMode::Select)
+  {
+    cancelSelect();
+    event->accept();
+    return;
+  }
   if (event->key() == Qt::Key_Space && !event->isAutoRepeat())
   {
     m_spaceDown = true;
     if (m_dragMode == DragMode::None)
+    {
       setCursor(Qt::OpenHandCursor);
+    }
     event->accept();
     return;
   }
@@ -1080,6 +1088,58 @@ void MapWidget::beginSelectAt(const QPoint &pos)
   m_selectStart = pos;
   m_selectCurrent = pos;
   setCursor(Qt::CrossCursor);
+  update();
+}
+
+void MapWidget::cancelSelect()
+{
+  if (m_dragMode != DragMode::Select)
+  {
+    return;
+  }
+  m_dragMode = DragMode::None;
+  m_activeHandle = Handle::None;
+  setCursor(Qt::CrossCursor);
+  update();
+}
+
+void MapWidget::commitSelectAt(const QPoint &pos, bool square)
+{
+  m_selectCurrent = pos;
+  QRect screenRect = QRect(m_selectStart, m_selectCurrent).normalized();
+  if (square)
+  {
+    const QPoint a = m_selectStart;
+    const QPoint b = m_selectCurrent;
+    const int side = qMax(std::abs(b.x() - a.x()), std::abs(b.y() - a.y()));
+    const int sx = (b.x() >= a.x()) ? 1 : -1;
+    const int sy = (b.y() >= a.y()) ? 1 : -1;
+    screenRect = QRect(a, QPoint(a.x() + sx * side, a.y() + sy * side)).normalized();
+  }
+  if (screenRect.width() >= 4 && screenRect.height() >= 4)
+  {
+    const QPointF a = screenToLonLat(screenRect.topLeft());
+    const QPointF b = screenToLonLat(screenRect.bottomRight());
+    m_selectionLonLat = QRectF(QPointF(qMin(a.x(), b.x()), qMax(a.y(), b.y())),
+                   QPointF(qMax(a.x(), b.x()), qMin(a.y(), b.y())));
+    m_hasSelection = true;
+    updateFocusUtmFromView();
+    emit selectionChanged(m_selectionLonLat);
+    if (m_projectionMode == ProjectionMode::UtmFocus)
+    {
+      emit projectionChanged();
+    }
+  }
+  else
+  {
+    m_hasSelection = false;
+    m_selectionLonLat = QRectF();
+    emit selectionChanged(QRectF());
+  }
+  m_dragMode = DragMode::None;
+  m_activeHandle = Handle::None;
+  setCursor(hitTestSelectionBody(pos) ? Qt::SizeAllCursor : Qt::CrossCursor);
+  update();
 }
 
 void MapWidget::mousePressEvent(QMouseEvent *event)
@@ -1087,6 +1147,13 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
   m_lastMousePos = event->pos();
   m_mouseOnMap = true;
   m_mouseLonLat = screenToLonLat(event->pos());
+
+  // While rubber-banding, ignore press (size follows mouse move; finish on 2nd double-click).
+  if (m_dragMode == DragMode::Select)
+  {
+    event->accept();
+    return;
+  }
 
   // Pan: middle, right, or Space+left.
   const bool panGesture = (event->button() == Qt::MiddleButton)
@@ -1128,9 +1195,21 @@ void MapWidget::mouseDoubleClickEvent(QMouseEvent *event)
   m_mouseOnMap = true;
   m_mouseLonLat = screenToLonLat(event->pos());
 
-  if (event->button() == Qt::LeftButton && !m_spaceDown
-    && hitTestHandle(event->pos()) == Handle::None
-    && !hitTestSelectionBody(event->pos()))
+  if (event->button() != Qt::LeftButton || m_spaceDown)
+  {
+    QWidget::mouseDoubleClickEvent(event);
+    return;
+  }
+
+  // Second double-click commits rubber-band (no button-drag required).
+  if (m_dragMode == DragMode::Select)
+  {
+    commitSelectAt(event->pos(), event->modifiers() & Qt::ControlModifier);
+    event->accept();
+    return;
+  }
+
+  if (hitTestHandle(event->pos()) == Handle::None && !hitTestSelectionBody(event->pos()))
   {
     beginSelectAt(event->pos());
     event->accept();
@@ -1240,48 +1319,30 @@ void MapWidget::mouseReleaseEvent(QMouseEvent *event)
     return;
   }
 
-  if (m_dragMode == DragMode::Select && event->button() == Qt::LeftButton)
+  // Select mode finishes on second double-click, not mouse release.
+  if (m_dragMode == DragMode::Select)
   {
-    m_selectCurrent = event->pos();
-    QRect screenRect = QRect(m_selectStart, m_selectCurrent).normalized();
-    if (event->modifiers() & Qt::ControlModifier)
-    {
-      const QPoint a = m_selectStart;
-      const QPoint b = m_selectCurrent;
-      const int side = qMax(std::abs(b.x() - a.x()), std::abs(b.y() - a.y()));
-      const int sx = (b.x() >= a.x()) ? 1 : -1;
-      const int sy = (b.y() >= a.y()) ? 1 : -1;
-      screenRect = QRect(a, QPoint(a.x() + sx * side, a.y() + sy * side)).normalized();
-    }
-    if (screenRect.width() >= 4 && screenRect.height() >= 4)
-    {
-      const QPointF a = screenToLonLat(screenRect.topLeft());
-      const QPointF b = screenToLonLat(screenRect.bottomRight());
-      m_selectionLonLat = QRectF(QPointF(qMin(a.x(), b.x()), qMax(a.y(), b.y())),
-                     QPointF(qMax(a.x(), b.x()), qMin(a.y(), b.y())));
-      m_hasSelection = true;
-      updateFocusUtmFromView();
-      emit selectionChanged(m_selectionLonLat);
-      if (m_projectionMode == ProjectionMode::UtmFocus)
-        emit projectionChanged();
-    }
-    else
-    {
-      m_hasSelection = false;
-      m_selectionLonLat = QRectF();
-      emit selectionChanged(QRectF());
-    }
+    event->accept();
+    return;
   }
 
   m_dragMode = DragMode::None;
   m_activeHandle = Handle::None;
   if (m_spaceDown)
+  {
     setCursor(Qt::OpenHandCursor);
+  }
   else if (hitTestHandle(event->pos()) != Handle::None)
+  {
     setCursor(cursorForHandle(hitTestHandle(event->pos())));
+  }
   else if (hitTestSelectionBody(event->pos()))
+  {
     setCursor(Qt::SizeAllCursor);
+  }
   else
+  {
     setCursor(Qt::CrossCursor);
+  }
   update();
 }

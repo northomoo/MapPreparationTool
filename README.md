@@ -59,21 +59,23 @@ Smoke tests:
 
 ## Usage
 
-1. **Basemap list** (left): check visibility, drag reorder (top = topmost / **download source**), right-click for info & transparency.  
-2. **Tabs:** Web Mercator (interactive map) · UTM (scaffold placeholder).  
-3. **Draw rectangle:** **double-click** then drag on empty map. **Ctrl** = square.  
-4. **Pan:** Space+left-drag, middle-drag, or right-drag. **Zoom Level:** wheel or dropdown.  
-5. **KML ring** in Selection: Copy / paste + Apply (bbox → selection + fit view).  
-6. Download CRS / Detail Level / Name → **Download selected rectangle**.
+1. **Basemap list** (left, **global** — outside tabs): check / reorder / right-click info + **opacity slider+%**. Top checked = download source.  
+2. **Tabs** (map only): Web Mercator · UTM scaffold.  
+3. **Draw:** 1st **double-click** start → move mouse (**no button hold**) → 2nd **double-click** finish. **Ctrl**=square, **Esc** cancels.  
+4. **Pan:** Space+left / MMB / RMB. Handles/body resize/move after commit.  
+5. **KML ring** Copy / Apply.  
+6. Download CRS / Detail Level / Name → Download.
 
 ### Draw vs pan (UX)
 
 | Input | Action |
 |--------|--------|
-| Double-click+drag (empty map) | Draw selection |
-| Left-drag (handle / body) | Resize / move |
-| Space+left-drag, MMB, RMB | Pan |
-| Wheel / Zoom Level combo | View zoom |
+| Double-click (empty) | Start rubber-band |
+| Move (no button) | Size rectangle |
+| Double-click again | Commit selection |
+| Esc | Cancel rubber-band |
+| Left-drag (handle / body) | Resize / move (after commit) |
+| Space+left / MMB / RMB | Pan |
 
 **Download basemap rule:** topmost **checked** layer in the left list is the export tile source (and zoom limits / attribution). Unchecked layers stay off; at least one must remain checked.
 
