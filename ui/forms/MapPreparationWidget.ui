@@ -196,7 +196,7 @@ Use Download CRS = UTM on the right for GeoTIFF tags, and Web Mercator tab for i
         <item>
          <widget class="QLabel" name="statusLabel">
           <property name="wordWrap"><bool>true</bool></property>
-          <property name="text"><string>Double-click start → move (no button) → double-click finish. Space/MMB/RMB pan. Handles resize. Ctrl=square. Esc cancels.</string></property>
+          <property name="text"><string>2×click start → move → 2×click finish. LMB-drag pans (empty map). Handles move rect. Ctrl=square. Esc cancels.</string></property>
          </widget>
         </item>
         <item>

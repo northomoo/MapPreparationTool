@@ -87,6 +87,8 @@ public:
 
 signals:
   void selectionChanged(const QRectF &lonLatRect); // empty = cleared
+  // Emitted only after a successful second-double-click commit (not resize/move/KML).
+  void selectionCommitted(const QRectF &lonLatRect);
   void projectionChanged();
   void zoomChanged(int zoom);
   void layersChanged();

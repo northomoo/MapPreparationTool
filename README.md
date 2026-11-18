@@ -61,9 +61,9 @@ Smoke tests:
 
 1. **Basemap list** (left, **global** — outside tabs): check / reorder / right-click info + **opacity slider+%**. Top checked = download source.  
 2. **Tabs** (map only): Web Mercator · UTM scaffold.  
-3. **Draw:** 1st **double-click** start → move mouse (**no button hold**) → 2nd **double-click** finish. **Ctrl**=square, **Esc** cancels.  
-4. **Pan:** Space+left / MMB / RMB. Handles/body resize/move after commit.  
-5. **KML ring** Copy / Apply.  
+3. **Draw:** 1st **double-click** start → move (**no button hold**) → 2nd **double-click** finish. After commit, optional prompt to configure **UTM tab**. **Ctrl**=square, **Esc** cancels.  
+4. **Pan:** **LMB-drag** on empty map, or Space+left / MMB / RMB. Handles/body resize/move after commit.  
+5. **Format** defaults to **COG**. KML ring Copy / Apply.  
 6. Download CRS / Detail Level / Name → Download.
 
 ### Draw vs pan (UX)
@@ -72,8 +72,9 @@ Smoke tests:
 |--------|--------|
 | Double-click (empty) | Start rubber-band |
 | Move (no button) | Size rectangle |
-| Double-click again | Commit selection |
+| Double-click again | Commit (+ optional UTM-tab dialog) |
 | Esc | Cancel rubber-band |
+| Left-drag (empty map) | Pan view |
 | Left-drag (handle / body) | Resize / move (after commit) |
 | Space+left / MMB / RMB | Pan |
 

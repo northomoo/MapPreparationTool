@@ -36,6 +36,7 @@ public:
 
 private slots:
   void onSelectionChanged(const QRectF &lonLatRect);
+  void onSelectionCommitted(const QRectF &lonLatRect);
   void onFormatChanged(int index);
   void onProjectionChanged(int index);
   void onMapProjectionChanged();
@@ -68,6 +69,8 @@ private:
   void updateCoordinateLabels(const QRectF &lonLatRect);
   void updateProjectionLabel();
   void updateExportCrsCombo(const QRectF &lonLatRect);
+  void configureUtmTabForSelection(const QRectF &lonLatRect);
+  void updateUtmTabStatus(int epsg, const QString &zoneLabel);
   void rebuildZoomCombo();
   void rebuildDetailLevelCombo();
   void refreshExportFilename();
@@ -134,4 +137,6 @@ private:
   QPushButton *m_downloadBtn = nullptr;
 
   bool m_exporting = false;
+  int m_utmTabEpsg = 0; // last configured Tab-2 UTM EPSG (0 = none)
+  QLabel *m_utmPlaceholder = nullptr;
 };

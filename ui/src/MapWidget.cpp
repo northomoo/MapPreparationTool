@@ -985,7 +985,7 @@ void MapWidget::paintEvent(QPaintEvent *)
 
   p.setPen(QColor(220, 220, 220));
   p.drawText(8, 18,
-         tr("2×click start → move → 2×click finish  |  Space/MMB/RMB pan  |  Handles move  |  Ctrl square  |  Esc cancel  |  z%1")
+         tr("2×click start→move→2×click finish  |  LMB/Space/MMB/RMB pan  |  Handles move  |  Ctrl square  |  Esc  |  z%1")
            .arg(m_zoom));
 
   const QString activeId = basemapId();
@@ -1125,6 +1125,7 @@ void MapWidget::commitSelectAt(const QPoint &pos, bool square)
     m_hasSelection = true;
     updateFocusUtmFromView();
     emit selectionChanged(m_selectionLonLat);
+    emit selectionCommitted(m_selectionLonLat);
     if (m_projectionMode == ProjectionMode::UtmFocus)
     {
       emit projectionChanged();
@@ -1155,7 +1156,7 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
     return;
   }
 
-  // Pan: middle, right, or Space+left.
+  // Pan: middle, right, Space+left, or plain left on empty map (not handle/body).
   const bool panGesture = (event->button() == Qt::MiddleButton)
               || (event->button() == Qt::RightButton)
               || (event->button() == Qt::LeftButton && m_spaceDown);
@@ -1177,7 +1178,10 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
       setCursor(Qt::SizeAllCursor);
       return;
     }
-    // Empty map: drawing starts on double-click (see mouseDoubleClickEvent).
+    // Empty map: left-drag pans (selection still starts via double-click).
+    m_dragMode = DragMode::Pan;
+    m_activeHandle = Handle::None;
+    setCursor(Qt::ClosedHandCursor);
     return;
   }
 

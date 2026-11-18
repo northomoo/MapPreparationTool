@@ -93,6 +93,7 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   ui->mainSplitter->setSizes({220, 780, 380});
 
   connect(m_map, &MapWidget::selectionChanged, this, &MapPreparationWidget::onSelectionChanged);
+  connect(m_map, &MapWidget::selectionCommitted, this, &MapPreparationWidget::onSelectionCommitted);
   connect(m_map, &MapWidget::projectionChanged, this, &MapPreparationWidget::onMapProjectionChanged);
   connect(m_map, &MapWidget::zoomChanged, this, &MapPreparationWidget::onMapZoomChanged);
   connect(m_map, &MapWidget::layersChanged, this, &MapPreparationWidget::onMapLayersChanged);
@@ -174,6 +175,7 @@ void MapPreparationWidget::wireUiPointers()
   m_downloadBtn = ui->downloadBtn;
   m_progress = ui->progress;
   m_statusLabel = ui->statusLabel;
+  m_utmPlaceholder = ui->utmPlaceholder;
 }
 
 void MapPreparationWidget::populateStaticCombos()
@@ -198,6 +200,7 @@ void MapPreparationWidget::populateStaticCombos()
       model->item(2)->setEnabled(false);
     }
   }
+  m_formatCombo->setCurrentIndex(1); // default: COG
 }
 
 void MapPreparationWidget::populateBasemapList()
@@ -366,11 +369,127 @@ void MapPreparationWidget::onSelectionChanged(const QRectF &lonLatRect)
   updateCoordinateLabels(lonLatRect);
   updateExportCrsCombo(lonLatRect);
   if (!m_filenameTouched)
+  {
     refreshExportFilename();
+  }
   const bool ok = !lonLatRect.isNull()
           && lonLatRect.right() > lonLatRect.left()
           && lonLatRect.top() > lonLatRect.bottom();
   m_downloadBtn->setEnabled(ok && !m_exporting);
+}
+
+void MapPreparationWidget::onSelectionCommitted(const QRectF &lonLatRect)
+{
+  if (!TileMath::isValidLonLatRect(lonLatRect))
+  {
+    return;
+  }
+  const GeoCoords::SelectionZones zones = GeoCoords::zonesForRect(lonLatRect);
+  if (zones.primaryEpsg <= 0)
+  {
+    m_statusLabel->setText(tr("Selection committed — outside UTM latitude range; Tab 2 not adapted."));
+    return;
+  }
+
+  const QString msg = tr(
+    "Adapt UTM tab to this selection?\n\n"
+    "Selection primary zone: UTM %1 (EPSG:%2).\n\n"
+    "Yes will switch to Tab 2 (UTM), set map projection to UTM focus for that zone, "
+    "prefer Download CRS EPSG:%2, and refresh Tab 2 status.\n\n"
+    "Note: basemap tiles stay Web Mercator — there is no true UTM tile warp yet; "
+    "Tab 2 records the zone/EPSG and enables UTM focus overlays on the Mercator canvas.")
+    .arg(zones.primary)
+    .arg(zones.primaryEpsg);
+
+  const auto answer = QMessageBox::question(
+    this,
+    tr("Configure UTM tab"),
+    msg,
+    QMessageBox::Yes | QMessageBox::No,
+    QMessageBox::Yes);
+
+  if (answer == QMessageBox::Yes)
+  {
+    configureUtmTabForSelection(lonLatRect);
+  }
+  else
+  {
+    m_statusLabel->setText(tr("Selection committed — UTM tab left unchanged."));
+  }
+}
+
+void MapPreparationWidget::configureUtmTabForSelection(const QRectF &lonLatRect)
+{
+  const GeoCoords::SelectionZones zones = GeoCoords::zonesForRect(lonLatRect);
+  if (zones.primaryEpsg <= 0)
+  {
+    return;
+  }
+  m_utmTabEpsg = zones.primaryEpsg;
+
+  // Switch to UTM tab and re-init view state for this zone.
+  ui->mapTabs->setCurrentWidget(ui->utmTab);
+  updateUtmTabStatus(zones.primaryEpsg, zones.primary);
+
+  // Map engine: UTM focus mode + zone overlay (tiles remain Mercator).
+  const int utmIdx = m_projectionCombo->findData(
+    static_cast<int>(MapWidget::ProjectionMode::UtmFocus));
+  if (utmIdx >= 0)
+  {
+    m_projectionCombo->setCurrentIndex(utmIdx);
+  }
+  else
+  {
+    m_map->setProjectionMode(MapWidget::ProjectionMode::UtmFocus);
+  }
+  if (!m_utmCheck->isChecked())
+  {
+    m_utmCheck->setChecked(true);
+  }
+
+  // Prefer matching Download CRS for export tags.
+  updateExportCrsCombo(lonLatRect);
+  const int crsIdx = m_exportCrsCombo->findData(zones.primaryEpsg);
+  if (crsIdx >= 0)
+  {
+    m_exportCrsCombo->setCurrentIndex(crsIdx);
+  }
+
+  updateProjectionLabel();
+  if (!m_filenameTouched)
+  {
+    refreshExportFilename();
+  }
+
+  m_statusLabel->setText(
+    tr("UTM tab configured for UTM %1 / EPSG:%2 (focus overlays; tiles still Web Mercator).")
+      .arg(zones.primary)
+      .arg(zones.primaryEpsg));
+}
+
+void MapPreparationWidget::updateUtmTabStatus(int epsg, const QString &zoneLabel)
+{
+  if (!m_utmPlaceholder)
+  {
+    return;
+  }
+  m_utmPlaceholder->setText(
+    tr("UTM tab — configured for selection zone\n\n"
+       "Zone: UTM %1\n"
+       "EPSG: %2\n\n"
+       "State: UTM focus mode + zone overlay on the Web Mercator canvas.\n"
+       "Basemap tiles are NOT reprojected into UTM yet (scaffold).\n"
+       "Download CRS can tag GeoTIFF/COG as EPSG:%2 (axis-aligned bbox, no warp).\n\n"
+       "Use the Web Mercator tab for interactive pan/select; this tab tracks the "
+       "chosen UTM zone for the current preparation workflow.")
+      .arg(zoneLabel)
+      .arg(epsg));
+  // Tab title reflects active EPSG when configured.
+  const int utmIndex = ui->mapTabs->indexOf(ui->utmTab);
+  if (utmIndex >= 0)
+  {
+    ui->mapTabs->setTabText(utmIndex, tr("UTM %1 (EPSG:%2)").arg(zoneLabel).arg(epsg));
+  }
 }
 
 void MapPreparationWidget::updateExportCrsCombo(const QRectF &lonLatRect)
