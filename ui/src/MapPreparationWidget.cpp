@@ -2,23 +2,31 @@
 #include "ui_MapPreparationWidget.h"
 #include <MapPreparationCore/Basemap.h>
 #include <MapPreparationCore/GeoCoords.h>
-#include <MapPreparationUi/MapWidget.h>
+#include <MapPreparationCore/KmlCoords.h>
 #include <MapPreparationCore/TileMath.h>
+#include <MapPreparationUi/MapWidget.h>
 
+#include <QAbstractItemModel>
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -39,66 +47,73 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   ui->setupUi(this);
   wireUiPointers();
   populateStaticCombos();
+  populateBasemapList();
 
-  ui->basemapInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  ui->basemapInfoLabel->setStyleSheet(QStringLiteral("QLabel { color: #333; }"));
   ui->projectionLabel->setStyleSheet(QStringLiteral("QLabel { color: #444; font-size: 11px; }"));
   for (QLabel *lab : {m_westLabel, m_eastLabel, m_northLabel, m_southLabel,
-            m_extentLabel, m_metersLabel, m_utmZoneLabel})
- 
- {
-  lab->setTextInteractionFlags(Qt::TextSelectableByMouse);
+                      m_extentLabel, m_metersLabel, m_utmZoneLabel})
+  {
+    lab->setTextInteractionFlags(Qt::TextSelectableByMouse);
   }
 
   m_utmCheck->setToolTip(tr("Overlay standard 6° UTM zone boundaries and labels (N/S)."));
   m_extentLabelCheck->setToolTip(tr("Draw width × height (rounded km) next to the selection."));
   m_zoomCombo->setToolTip(tr("Map view zoom only — does not change download detail."));
   m_projectionCombo->setToolTip(
-  tr("Basemap imagery is always Web Mercator. UTM focus highlights the active zone grid."));
+    tr("Basemap imagery is always Web Mercator. UTM focus highlights the active zone grid."));
   m_exportCrsCombo->setToolTip(
-  tr("Download CRS for GeoTIFF tags / geotransform.\n"
-     "Default: Web Mercator (EPSG:3857).\n"
-     "UTM uses the selection’s primary zone (326xx/327xx).\n"
-     "Pixels stay Mercator tile-native; UTM is axis-aligned tagging (no warp)."));
+    tr("Download CRS for GeoTIFF tags / geotransform.\n"
+       "Default: Web Mercator (EPSG:3857).\n"
+       "UTM uses the selection’s primary zone (326xx/327xx).\n"
+       "Pixels stay Mercator tile-native; UTM is axis-aligned tagging (no warp)."));
   m_detailLevelCombo->setToolTip(
-  tr("Detail Level: basemap tile zoom used for the export mosaic.\n"
-     "Independent of Zoom Level (map view).\n"
-     "Auto = pick tile zoom from Max size (legacy)."));
+    tr("Detail Level: basemap tile zoom used for the export mosaic.\n"
+       "Independent of Zoom Level (map view).\n"
+       "Auto = pick tile zoom from Max size (legacy)."));
   m_resolutionCombo->setToolTip(
-  tr("Max size (px): longest-side output cap after stitching.\n"
-     "With an explicit DetailLevel, only downscales if mosaic is larger.\n"
-     "With Auto DetailLevel, also drives which tile zoom is chosen."));
+    tr("Max size (px): longest-side output cap after stitching.\n"
+       "With an explicit DetailLevel, only downscales if mosaic is larger.\n"
+       "With Auto DetailLevel, also drives which tile zoom is chosen."));
 
   m_folderEdit->setText(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-            + QStringLiteral("/MapPreparationTool"));
+                        + QStringLiteral("/MapPreparationTool"));
 
-  updateBasemapInfo();
+  updateDownloadSourceLabel();
   updateExportCrsCombo(QRectF());
   refreshExportFilename();
 
-  ui->splitter->setStretchFactor(0, 4);
-  ui->splitter->setStretchFactor(1, 1);
-  ui->splitter->setSizes({920, 380});
+  ui->mainSplitter->setStretchFactor(0, 4);
+  ui->mainSplitter->setStretchFactor(1, 1);
+  ui->mainSplitter->setSizes({1000, 380});
+  ui->mapSplitter->setStretchFactor(0, 0);
+  ui->mapSplitter->setStretchFactor(1, 1);
+  ui->mapSplitter->setSizes({220, 780});
 
   connect(m_map, &MapWidget::selectionChanged, this, &MapPreparationWidget::onSelectionChanged);
   connect(m_map, &MapWidget::projectionChanged, this, &MapPreparationWidget::onMapProjectionChanged);
   connect(m_map, &MapWidget::zoomChanged, this, &MapPreparationWidget::onMapZoomChanged);
-  connect(m_basemapCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-      this, &MapPreparationWidget::onBasemapChanged);
+  connect(m_map, &MapWidget::layersChanged, this, &MapPreparationWidget::onMapLayersChanged);
   connect(m_projectionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-      this, &MapPreparationWidget::onProjectionChanged);
+          this, &MapPreparationWidget::onProjectionChanged);
   connect(m_zoomCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-      this, &MapPreparationWidget::onZoomComboChanged);
+          this, &MapPreparationWidget::onZoomComboChanged);
   connect(m_detailLevelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-      this, &MapPreparationWidget::onDetailLevelChanged);
+          this, &MapPreparationWidget::onDetailLevelChanged);
   connect(m_exportCrsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-      this, &MapPreparationWidget::onExportCrsChanged);
+          this, &MapPreparationWidget::onExportCrsChanged);
   connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-      this, &MapPreparationWidget::onFormatChanged);
+          this, &MapPreparationWidget::onFormatChanged);
   connect(m_utmCheck, &QCheckBox::toggled, this, &MapPreparationWidget::onUtmToggled);
   connect(m_extentLabelCheck, &QCheckBox::toggled, this, &MapPreparationWidget::onExtentLabelToggled);
   connect(m_searchBtn, &QPushButton::clicked, this, &MapPreparationWidget::onSearchGo);
   connect(m_searchEdit, &QLineEdit::returnPressed, this, &MapPreparationWidget::onSearchGo);
+  connect(m_basemapList, &QListWidget::itemChanged, this, &MapPreparationWidget::onBasemapItemChanged);
+  connect(m_basemapList->model(), &QAbstractItemModel::rowsMoved,
+          this, &MapPreparationWidget::onBasemapRowsMoved);
+  connect(m_basemapList, &QListWidget::customContextMenuRequested,
+          this, &MapPreparationWidget::onBasemapContextMenu);
+  connect(m_kmlCopyBtn, &QPushButton::clicked, this, &MapPreparationWidget::copyKmlRing);
+  connect(m_kmlApplyBtn, &QPushButton::clicked, this, &MapPreparationWidget::applyKmlRing);
   updateProjectionLabel();
   rebuildZoomCombo();
   rebuildDetailLevelCombo();
@@ -108,18 +123,15 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   connect(m_exporter, &GeoTiffExporter::finished, this, &MapPreparationWidget::onExportFinished);
   connect(m_exporter, &GeoTiffExporter::failed, this, &MapPreparationWidget::onExportFailed);
   connect(m_nameEdit, &QLineEdit::textChanged, this, [this](const QString &)
- 
- {
-  if (!m_filenameTouched)
- 
- {
-    refreshExportFilename();
-  }
+  {
+    if (!m_filenameTouched)
+    {
+      refreshExportFilename();
+    }
   });
   connect(m_filenameEdit, &QLineEdit::textEdited, this, [this](const QString &)
- 
- {
-  m_filenameTouched = true;
+  {
+    m_filenameTouched = true;
   });
 }
 
@@ -128,12 +140,13 @@ MapPreparationWidget::~MapPreparationWidget() = default;
 void MapPreparationWidget::wireUiPointers()
 {
   m_map = ui->mapWidget;
-  m_basemapCombo = ui->basemapCombo;
+  m_basemapList = ui->basemapList;
+  m_basemapList->setContextMenuPolicy(Qt::CustomContextMenu);
+  m_downloadSourceLabel = ui->downloadSourceLabel;
   m_zoomCombo = ui->zoomCombo;
   m_projectionCombo = ui->projectionCombo;
   m_projectionLabel = ui->projectionLabel;
   m_utmCheck = ui->utmCheck;
-  m_basemapInfoLabel = ui->basemapInfoLabel;
   m_searchEdit = ui->searchEdit;
   m_searchBtn = ui->searchBtn;
   m_extentLabelCheck = ui->extentLabelCheck;
@@ -144,6 +157,9 @@ void MapPreparationWidget::wireUiPointers()
   m_extentLabel = ui->extentLabel;
   m_metersLabel = ui->metersLabel;
   m_utmZoneLabel = ui->utmZoneLabel;
+  m_kmlEdit = ui->kmlEdit;
+  m_kmlCopyBtn = ui->kmlCopyBtn;
+  m_kmlApplyBtn = ui->kmlApplyBtn;
   m_exportCrsCombo = ui->exportCrsCombo;
   m_detailLevelCombo = ui->detailLevelCombo;
   m_resolutionCombo = ui->resolutionCombo;
@@ -159,15 +175,10 @@ void MapPreparationWidget::wireUiPointers()
 
 void MapPreparationWidget::populateStaticCombos()
 {
-  m_basemapCombo->addItem(tr("OpenStreetMap"), QStringLiteral("osm"));
-  m_basemapCombo->addItem(tr("Esri World Imagery"), QStringLiteral("esri"));
-  m_basemapCombo->addItem(tr("Google Satellite (unofficial)"), QStringLiteral("google_sat"));
-  m_basemapCombo->addItem(tr("Google Terrain (unofficial)"), QStringLiteral("google_terrain"));
-
   m_projectionCombo->addItem(tr("Web Mercator (EPSG:3857)"),
-               static_cast<int>(MapWidget::ProjectionMode::WebMercator));
+                             static_cast<int>(MapWidget::ProjectionMode::WebMercator));
   m_projectionCombo->addItem(tr("UTM focus (grid; tiles stay Mercator)"),
-               static_cast<int>(MapWidget::ProjectionMode::UtmFocus));
+                             static_cast<int>(MapWidget::ProjectionMode::UtmFocus));
 
   m_resolutionCombo->addItem(tr("1024 px max longest side"), 1024);
   m_resolutionCombo->addItem(tr("2048 px max longest side"), 2048);
@@ -178,15 +189,150 @@ void MapPreparationWidget::populateStaticCombos()
   m_formatCombo->addItem(tr("Cloud Optimized GeoTIFF (COG)"), QStringLiteral("cog"));
   m_formatCombo->addItem(tr("JPG (TODO)"), QStringLiteral("jpg"));
   if (auto *model = qobject_cast<QStandardItemModel *>(m_formatCombo->model()))
- 
- {
-  if (model->item(2))
- 
- {
-    model->item(2)->setEnabled(false);
-  }
+  {
+    if (model->item(2))
+    {
+      model->item(2)->setEnabled(false);
+    }
   }
 }
+
+void MapPreparationWidget::populateBasemapList()
+{
+  m_updatingBasemapList = true;
+  m_basemapList->clear();
+  for (const BasemapLayer &layer : m_map->layers())
+  {
+    auto *item = new QListWidgetItem(Basemap::displayName(layer.id), m_basemapList);
+    item->setData(Qt::UserRole, layer.id);
+    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable
+                   | Qt::ItemIsDragEnabled);
+    item->setCheckState(layer.visible ? Qt::Checked : Qt::Unchecked);
+    item->setToolTip(tr("Opacity %1% — right-click for info / transparency")
+                       .arg(qRound(layer.opacity * 100.0)));
+  }
+  m_updatingBasemapList = false;
+  updateDownloadSourceLabel();
+}
+
+void MapPreparationWidget::applyBasemapListToMap()
+{
+  QVector<BasemapLayer> layers;
+  layers.reserve(m_basemapList->count());
+  const QVector<BasemapLayer> current = m_map->layers();
+  auto opacityFor = [&](const QString &id) -> qreal
+  {
+    for (const BasemapLayer &layer : current)
+    {
+      if (layer.id == id)
+      {
+        return layer.opacity;
+      }
+    }
+    return 1.0;
+  };
+  for (int i = 0; i < m_basemapList->count(); ++i)
+  {
+    QListWidgetItem *item = m_basemapList->item(i);
+    BasemapLayer layer;
+    layer.id = item->data(Qt::UserRole).toString();
+    layer.visible = (item->checkState() == Qt::Checked);
+    layer.opacity = opacityFor(layer.id);
+    layers.push_back(layer);
+  }
+  m_map->setLayers(layers);
+  updateDownloadSourceLabel();
+  rebuildZoomCombo();
+  rebuildDetailLevelCombo();
+  if (!m_filenameTouched)
+  {
+    refreshExportFilename();
+  }
+}
+
+void MapPreparationWidget::updateDownloadSourceLabel()
+{
+  const QString id = activeBasemapId();
+  m_downloadSourceLabel->setText(
+    tr("%1 (topmost checked)\n%2")
+      .arg(Basemap::displayName(id), Basemap::zoomRangeLabel(id)));
+}
+
+void MapPreparationWidget::onBasemapItemChanged(QListWidgetItem *)
+{
+  if (m_updatingBasemapList)
+  {
+    return;
+  }
+  applyBasemapListToMap();
+}
+
+void MapPreparationWidget::onBasemapRowsMoved()
+{
+  if (m_updatingBasemapList)
+  {
+    return;
+  }
+  applyBasemapListToMap();
+}
+
+void MapPreparationWidget::onBasemapContextMenu(const QPoint &pos)
+{
+  QListWidgetItem *item = m_basemapList->itemAt(pos);
+  if (!item)
+  {
+    return;
+  }
+  const QString id = item->data(Qt::UserRole).toString();
+  QMenu menu(this);
+  QAction *infoAct = menu.addAction(tr("Show basemap info…"));
+  QAction *opacityAct = menu.addAction(tr("Set transparency…"));
+  QAction *chosen = menu.exec(m_basemapList->mapToGlobal(pos));
+  if (chosen == infoAct)
+  {
+    QMessageBox::information(this, Basemap::displayName(id), Basemap::infoBlock(id));
+  }
+  else if (chosen == opacityAct)
+  {
+    qreal current = 1.0;
+    for (const BasemapLayer &layer : m_map->layers())
+    {
+      if (layer.id == id)
+      {
+        current = layer.opacity;
+        break;
+      }
+    }
+    bool ok = false;
+    const int pct = QInputDialog::getInt(this,
+                                         tr("Transparency"),
+                                         tr("Opacity for %1 (0–100%):").arg(Basemap::displayName(id)),
+                                         qRound(current * 100.0),
+                                         0,
+                                         100,
+                                         1,
+                                         &ok);
+    if (ok)
+    {
+      m_map->setLayerOpacity(id, pct / 100.0);
+      item->setToolTip(tr("Opacity %1% — right-click for info / transparency").arg(pct));
+      m_statusLabel->setText(tr("%1 opacity set to %2%.").arg(Basemap::displayName(id)).arg(pct));
+    }
+  }
+}
+
+void MapPreparationWidget::onMapLayersChanged()
+{
+  updateDownloadSourceLabel();
+  rebuildZoomCombo();
+  rebuildDetailLevelCombo();
+}
+
+QString MapPreparationWidget::activeBasemapId() const
+{
+  return m_map ? m_map->basemapId() : QStringLiteral("osm");
+}
+
 void MapPreparationWidget::onSelectionChanged(const QRectF &lonLatRect)
 {
   updateCoordinateLabels(lonLatRect);
@@ -280,6 +426,10 @@ void MapPreparationWidget::updateCoordinateLabels(const QRectF &r)
     m_extentLabel->setText(tr("—"));
     m_metersLabel->setText(tr("—"));
     m_utmZoneLabel->setText(tr("—"));
+    if (m_kmlEdit)
+    {
+      m_kmlEdit->setPlainText(QString());
+    }
     return;
   }
   const double dLon = r.right() - r.left();
@@ -300,13 +450,40 @@ void MapPreparationWidget::updateCoordinateLabels(const QRectF &r)
 
   const GeoCoords::SelectionZones zones = GeoCoords::zonesForRect(r);
   m_utmZoneLabel->setText(zones.summary);
+  if (m_kmlEdit)
+  {
+    m_kmlEdit->setPlainText(KmlCoords::ringFromLonLatRect(r));
+  }
 }
 
-void MapPreparationWidget::updateBasemapInfo()
+void MapPreparationWidget::copyKmlRing()
 {
-  const QString id = m_basemapCombo->currentData().toString();
-  m_basemapInfoLabel->setText(Basemap::infoBlock(id));
+  const QString text = m_kmlEdit ? m_kmlEdit->toPlainText().trimmed() : QString();
+  if (text.isEmpty())
+  {
+    m_statusLabel->setText(tr("No KML ring to copy — draw or apply a selection first."));
+    return;
+  }
+  QApplication::clipboard()->setText(text);
+  m_statusLabel->setText(tr("KML coordinates copied to clipboard."));
 }
+
+void MapPreparationWidget::applyKmlRing()
+{
+  const QString text = m_kmlEdit ? m_kmlEdit->toPlainText() : QString();
+  QString err;
+  QRectF box;
+  if (!KmlCoords::parseRingToBBox(text, &box, &err))
+  {
+    QMessageBox::warning(this, tr("KML coordinates"), err);
+    return;
+  }
+  m_map->setSelectionLonLat(box);
+  m_map->fitLonLatRect(box);
+  m_statusLabel->setText(tr("Selection applied from KML ring bbox; map view fitted."));
+}
+
+
 
 void MapPreparationWidget::updateProjectionLabel()
 {
@@ -317,7 +494,7 @@ void MapPreparationWidget::rebuildZoomCombo()
 {
   m_updatingZoomCombo = true;
   m_zoomCombo->clear();
-  const QString id = m_basemapCombo->currentData().toString();
+  const QString id = activeBasemapId();
   const int zMin = Basemap::minZoom(id);
   const int zMax = Basemap::maxZoom(id);
   for (int z = zMin; z <= zMax; ++z)
@@ -361,7 +538,7 @@ void MapPreparationWidget::rebuildDetailLevelCombo()
   const bool keepAuto = hadItems && prev < 0;
   m_detailLevelCombo->clear();
   m_detailLevelCombo->addItem(tr("Auto (from Max size)"), -1);
-  const QString id = m_basemapCombo->currentData().toString();
+  const QString id = activeBasemapId();
   const int zMin = Basemap::minZoom(id);
   const int zMax = Basemap::maxZoom(id);
   for (int z = zMin; z <= zMax; ++z)
@@ -426,32 +603,6 @@ void MapPreparationWidget::onMapZoomChanged(int zoom)
     m_updatingZoomCombo = true;
     m_zoomCombo->setCurrentIndex(idx);
     m_updatingZoomCombo = false;
-  }
-}
-
-void MapPreparationWidget::onBasemapChanged(int index)
-{
-  const QString id = m_basemapCombo->itemData(index).toString();
-  m_map->setBasemapId(id);
-  updateBasemapInfo();
-  rebuildZoomCombo();
-  rebuildDetailLevelCombo();
-  if (!m_filenameTouched)
-    refreshExportFilename();
-  if (!Basemap::isSupported(id))
-  {
-    m_statusLabel->setText(tr("Basemap \"%1\" is not available.").arg(id));
-  }
-  else if (Basemap::isUnofficialGoogle(id))
-  {
-    m_statusLabel->setText(
-      tr("%1 active — unofficial tile URL (no API key); may break / ToS. Prefer licensed sources. Zooms %2.")
-        .arg(Basemap::displayName(id), Basemap::zoomRangeLabel(id)));
-  }
-  else
-  {
-    m_statusLabel->setText(tr("%1 basemap active. Zooms %2.")
-                   .arg(Basemap::displayName(id), Basemap::zoomRangeLabel(id)));
   }
 }
 
@@ -657,7 +808,7 @@ QString MapPreparationWidget::makeExportFilename(const QString &rawName,
 {
   const QString stamp = when.toString(QStringLiteral("yyyy-MM-dd-HH-mm-ss"));
   const QString name = sanitizeName(rawName);
-  const QString mapType = Basemap::mapTypeTag(m_basemapCombo->currentData().toString());
+  const QString mapType = Basemap::mapTypeTag(activeBasemapId());
   const int epsg = selectedExportEpsg();
 
   // LEVEL = Detail Level zoom; Auto → resolved numeric zoom when selection known, else "auto".
@@ -669,7 +820,7 @@ QString MapPreparationWidget::makeExportFilename(const QString &rawName,
   }
   else if (m_map && m_map->hasValidSelection())
   {
-    const QString basemapId = m_basemapCombo->currentData().toString();
+    const QString basemapId = activeBasemapId();
     const int z = TileMath::zoomForResolution(m_map->selectionLonLat(),
                           selectedLongestSide(),
                           Basemap::minZoom(basemapId),
@@ -746,7 +897,7 @@ void MapPreparationWidget::downloadSelection()
     QMessageBox::warning(this, tr("No selection"), tr("Select a rectangle on the map first."));
     return;
   }
-  const QString basemap = m_basemapCombo->currentData().toString();
+  const QString basemap = activeBasemapId();
   if (!Basemap::isSupported(basemap))
   {
     QMessageBox::warning(this, tr("Basemap"), tr("Selected basemap is not available for download."));

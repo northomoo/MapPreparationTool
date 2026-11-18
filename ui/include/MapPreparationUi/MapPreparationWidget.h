@@ -13,10 +13,14 @@ class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QLabel;
+class QListWidget;
+class QListWidgetItem;
+class QPlainTextEdit;
 class QPushButton;
 class QProgressBar;
 class QNetworkAccessManager;
 class QNetworkReply;
+class QPoint;
 
 namespace Ui
 {
@@ -32,7 +36,6 @@ public:
 
 private slots:
   void onSelectionChanged(const QRectF &lonLatRect);
-  void onBasemapChanged(int index);
   void onFormatChanged(int index);
   void onProjectionChanged(int index);
   void onMapProjectionChanged();
@@ -44,6 +47,12 @@ private slots:
   void onMapZoomChanged(int zoom);
   void onDetailLevelChanged(int index);
   void onExportCrsChanged(int index);
+  void onBasemapItemChanged(QListWidgetItem *item);
+  void onBasemapRowsMoved();
+  void onBasemapContextMenu(const QPoint &pos);
+  void onMapLayersChanged();
+  void copyKmlRing();
+  void applyKmlRing();
   void browseFolder();
   void downloadSelection();
   void onExportProgress(const QString &message);
@@ -53,8 +62,10 @@ private slots:
 private:
   void wireUiPointers();
   void populateStaticCombos();
+  void populateBasemapList();
+  void applyBasemapListToMap();
+  void updateDownloadSourceLabel();
   void updateCoordinateLabels(const QRectF &lonLatRect);
-  void updateBasemapInfo();
   void updateProjectionLabel();
   void updateExportCrsCombo(const QRectF &lonLatRect);
   void rebuildZoomCombo();
@@ -66,13 +77,14 @@ private:
   static QString sanitizeName(const QString &raw);
   static QString formatTag(GeoTiffExporter::Format format);
   QString makeExportFilename(const QString &rawName,
-               const QDateTime &when,
-               GeoTiffExporter::Format format) const;
+                             const QDateTime &when,
+                             GeoTiffExporter::Format format) const;
   QString buildOutputPath() const;
   int selectedLongestSide() const;
   int selectedDetailZoom() const; // -1 = Auto
   int selectedExportEpsg() const;
   GeoTiffExporter::Format selectedFormat() const;
+  QString activeBasemapId() const;
 
   std::unique_ptr<Ui::MapPreparationWidget> ui;
 
@@ -82,7 +94,8 @@ private:
   QNetworkReply *m_geocodeReply = nullptr;
   QElapsedTimer m_lastNominatimAt;
 
-  QComboBox *m_basemapCombo = nullptr;
+  QListWidget *m_basemapList = nullptr;
+  QLabel *m_downloadSourceLabel = nullptr;
   QComboBox *m_projectionCombo = nullptr;
   QComboBox *m_zoomCombo = nullptr;
   QComboBox *m_exportCrsCombo = nullptr;
@@ -91,6 +104,7 @@ private:
   bool m_updatingZoomCombo = false;
   bool m_updatingDetailCombo = false;
   bool m_updatingExportCrs = false;
+  bool m_updatingBasemapList = false;
   int m_preferredDetailZoom = 15;
   QComboBox *m_formatCombo = nullptr;
   QCheckBox *m_utmCheck = nullptr;
@@ -103,7 +117,10 @@ private:
   QLineEdit *m_filenameEdit = nullptr;
   bool m_filenameTouched = false;
 
-  QLabel *m_basemapInfoLabel = nullptr;
+  QPlainTextEdit *m_kmlEdit = nullptr;
+  QPushButton *m_kmlCopyBtn = nullptr;
+  QPushButton *m_kmlApplyBtn = nullptr;
+
   QLabel *m_projectionLabel = nullptr;
   QLabel *m_westLabel = nullptr;
   QLabel *m_eastLabel = nullptr;

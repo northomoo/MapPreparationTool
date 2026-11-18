@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1320</width>
-    <height>820</height>
+    <width>1400</width>
+    <height>860</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -19,33 +19,91 @@
    <property name="rightMargin"><number>4</number></property>
    <property name="bottomMargin"><number>4</number></property>
    <item>
-    <widget class="QSplitter" name="splitter">
-     <property name="orientation">
-      <enum>Qt::Horizontal</enum>
-     </property>
-     <widget class="MapWidget" name="mapWidget" native="true"/>
+    <widget class="QSplitter" name="mainSplitter">
+     <property name="orientation"><enum>Qt::Horizontal</enum></property>
+     <widget class="QTabWidget" name="mapTabs">
+      <property name="currentIndex"><number>0</number></property>
+      <widget class="QWidget" name="mercatorTab">
+       <attribute name="title"><string>Web Mercator</string></attribute>
+       <layout class="QHBoxLayout" name="mercatorLayout">
+        <property name="leftMargin"><number>0</number></property>
+        <property name="topMargin"><number>0</number></property>
+        <property name="rightMargin"><number>0</number></property>
+        <property name="bottomMargin"><number>0</number></property>
+        <item>
+         <widget class="QSplitter" name="mapSplitter">
+          <property name="orientation"><enum>Qt::Horizontal</enum></property>
+          <widget class="QWidget" name="basemapListPanel">
+           <property name="minimumWidth"><number>180</number></property>
+           <property name="maximumWidth"><number>280</number></property>
+           <layout class="QVBoxLayout" name="basemapListLayout">
+            <property name="leftMargin"><number>4</number></property>
+            <property name="topMargin"><number>4</number></property>
+            <property name="rightMargin"><number>4</number></property>
+            <property name="bottomMargin"><number>4</number></property>
+            <item>
+             <widget class="QLabel" name="basemapListCaption">
+              <property name="text"><string>Basemaps</string></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="basemapListHint">
+              <property name="wordWrap"><bool>true</bool></property>
+              <property name="styleSheet"><string>color:#555; font-size:11px;</string></property>
+              <property name="text"><string>Check = visible. Top = topmost / download source. Drag to reorder. Right-click for info &amp; transparency.</string></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QListWidget" name="basemapList">
+              <property name="dragDropMode"><enum>QAbstractItemView::InternalMove</enum></property>
+              <property name="defaultDropAction"><enum>Qt::MoveAction</enum></property>
+              <property name="alternatingRowColors"><bool>true</bool></property>
+              <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+          <widget class="MapWidget" name="mapWidget" native="true"/>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="utmTab">
+       <attribute name="title"><string>UTM (scaffold)</string></attribute>
+       <layout class="QVBoxLayout" name="utmTabLayout">
+        <item>
+         <widget class="QLabel" name="utmPlaceholder">
+          <property name="alignment"><set>Qt::AlignCenter</set></property>
+          <property name="wordWrap"><bool>true</bool></property>
+          <property name="styleSheet"><string>color:#444; font-size:14px; padding:24px;</string></property>
+          <property name="text"><string>UTM projection view — scaffold only.
+
+Basemap tiles remain Web Mercator. A dedicated UTM-warped map canvas is not implemented yet.
+Use Download CRS = UTM on the right for GeoTIFF tags, and Web Mercator tab for interactive selection.</string></property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </widget>
      <widget class="QScrollArea" name="rightScroll">
       <property name="widgetResizable"><bool>true</bool></property>
-      <property name="horizontalScrollBarPolicy">
-       <enum>Qt::ScrollBarAlwaysOff</enum>
-      </property>
+      <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
+      <property name="minimumWidth"><number>320</number></property>
       <widget class="QWidget" name="rightPanel">
        <layout class="QVBoxLayout" name="rightLayout">
         <item>
          <widget class="QGroupBox" name="basemapBox">
-          <property name="title"><string>Basemap info</string></property>
+          <property name="title"><string>Map view</string></property>
           <layout class="QFormLayout" name="basemapForm">
-           <item row="0" column="0"><widget class="QLabel" name="basemapLabel"><property name="text"><string>Basemap</string></property></widget></item>
-           <item row="0" column="1"><widget class="QComboBox" name="basemapCombo"/></item>
-           <item row="1" column="0"><widget class="QLabel" name="zoomLabel"><property name="text"><string>Zoom Level</string></property></widget></item>
-           <item row="1" column="1"><widget class="QComboBox" name="zoomCombo"/></item>
-           <item row="2" column="0"><widget class="QLabel" name="projectionLabelRow"><property name="text"><string>Map projection</string></property></widget></item>
-           <item row="2" column="1"><widget class="QComboBox" name="projectionCombo"/></item>
-           <item row="3" column="0"><widget class="QLabel" name="activeCrsCaption"><property name="text"><string>Active CRS</string></property></widget></item>
-           <item row="3" column="1"><widget class="QLabel" name="projectionLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
-           <item row="4" column="1"><widget class="QCheckBox" name="utmCheck"><property name="text"><string>Show UTM zones</string></property></widget></item>
-           <item row="5" column="0"><widget class="QLabel" name="sourceCaption"><property name="text"><string>Source</string></property></widget></item>
-           <item row="5" column="1"><widget class="QLabel" name="basemapInfoLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
+           <item row="0" column="0"><widget class="QLabel" name="zoomLabel"><property name="text"><string>Zoom Level</string></property></widget></item>
+           <item row="0" column="1"><widget class="QComboBox" name="zoomCombo"/></item>
+           <item row="1" column="0"><widget class="QLabel" name="projectionLabelRow"><property name="text"><string>Map projection</string></property></widget></item>
+           <item row="1" column="1"><widget class="QComboBox" name="projectionCombo"/></item>
+           <item row="2" column="0"><widget class="QLabel" name="activeCrsCaption"><property name="text"><string>Active CRS</string></property></widget></item>
+           <item row="2" column="1"><widget class="QLabel" name="projectionLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
+           <item row="3" column="1"><widget class="QCheckBox" name="utmCheck"><property name="text"><string>Show UTM zones</string></property></widget></item>
+           <item row="4" column="0"><widget class="QLabel" name="downloadSourceCaption"><property name="text"><string>Download source</string></property></widget></item>
+           <item row="4" column="1"><widget class="QLabel" name="downloadSourceLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>—</string></property></widget></item>
           </layout>
          </widget>
         </item>
@@ -75,6 +133,23 @@
            <item row="7" column="1"><widget class="QLabel" name="metersLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
            <item row="8" column="0"><widget class="QLabel" name="utmZoneCaption"><property name="text"><string>UTM zone</string></property></widget></item>
            <item row="8" column="1"><widget class="QLabel" name="utmZoneLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+           <item row="9" column="0"><widget class="QLabel" name="kmlCaption"><property name="text"><string>KML ring</string></property></widget></item>
+           <item row="9" column="1">
+            <layout class="QVBoxLayout" name="kmlLayout">
+             <item>
+              <widget class="QPlainTextEdit" name="kmlEdit">
+               <property name="maximumHeight"><number>72</number></property>
+               <property name="placeholderText"><string>lon,lat lon,lat … (closed ring)</string></property>
+              </widget>
+             </item>
+             <item>
+              <layout class="QHBoxLayout" name="kmlBtnLayout">
+               <item><widget class="QPushButton" name="kmlCopyBtn"><property name="text"><string>Copy</string></property></widget></item>
+               <item><widget class="QPushButton" name="kmlApplyBtn"><property name="text"><string>Apply</string></property></widget></item>
+              </layout>
+             </item>
+            </layout>
+           </item>
           </layout>
          </widget>
         </item>
@@ -120,7 +195,7 @@
         <item>
          <widget class="QLabel" name="statusLabel">
           <property name="wordWrap"><bool>true</bool></property>
-          <property name="text"><string>LMB drag draws rectangle; Space/MMB/RMB pans; handles resize; Ctrl=square.</string></property>
+          <property name="text"><string>Double-click+drag draws rectangle; Space/MMB/RMB pans; handles resize; Ctrl=square.</string></property>
          </widget>
         </item>
         <item>

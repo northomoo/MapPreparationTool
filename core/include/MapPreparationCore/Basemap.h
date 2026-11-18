@@ -8,28 +8,28 @@ namespace Basemap
 
 inline bool isSupported(const QString &id)
 {
-  return id == QLatin1String("osm")
-       || id == QLatin1String("esri")
-       || id == QLatin1String("google_sat")
-       || id == QLatin1String("google_terrain");
+  return id == QStringLiteral("osm")
+       || id == QStringLiteral("esri")
+       || id == QStringLiteral("google_sat")
+       || id == QStringLiteral("google_terrain");
 }
 
 inline bool isUnofficialGoogle(const QString &id)
 {
-  return id == QLatin1String("google_sat") || id == QLatin1String("google_terrain");
+  return id == QStringLiteral("google_sat") || id == QStringLiteral("google_terrain");
 }
 
 inline QString displayName(const QString &id)
 {
-  if (id == QLatin1String("esri"))
+  if (id == QStringLiteral("esri"))
     return QStringLiteral("Esri World Imagery");
-  if (id == QLatin1String("osm"))
+  if (id == QStringLiteral("osm"))
     return QStringLiteral("OpenStreetMap");
-  if (id == QLatin1String("google_sat"))
+  if (id == QStringLiteral("google_sat"))
     return QStringLiteral("Google Satellite (unofficial)");
-  if (id == QLatin1String("google_terrain"))
+  if (id == QStringLiteral("google_terrain"))
     return QStringLiteral("Google Terrain (unofficial)");
-  if (id == QLatin1String("google"))
+  if (id == QStringLiteral("google"))
     return QStringLiteral("Google Maps");
   return id;
 }
@@ -37,11 +37,11 @@ inline QString displayName(const QString &id)
 // Short MapType tag for export filenames.
 inline QString mapTypeTag(const QString &id)
 {
-  if (id == QLatin1String("osm"))
+  if (id == QStringLiteral("osm"))
     return QStringLiteral("osm");
-  if (id == QLatin1String("google_terrain"))
+  if (id == QStringLiteral("google_terrain"))
     return QStringLiteral("topo");
-  if (id == QLatin1String("esri") || id == QLatin1String("google_sat"))
+  if (id == QStringLiteral("esri") || id == QStringLiteral("google_sat"))
     return QStringLiteral("ortho");
   return QStringLiteral("map");
 }
@@ -50,7 +50,7 @@ inline QString mapTypeTag(const QString &id)
 // Google mt*.google.com/vt URLs are unofficial (no API key), may break / ToS — use at own risk.
 inline QString tileUrl(const QString &id, int z, int x, int y)
 {
-  if (id == QLatin1String("esri"))
+  if (id == QStringLiteral("esri"))
   {
     return QStringLiteral(
            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%1/%2/%3")
@@ -58,13 +58,13 @@ inline QString tileUrl(const QString &id, int z, int x, int y)
       .arg(y)
       .arg(x);
   }
-  if (id == QLatin1String("google_sat"))
+  if (id == QStringLiteral("google_sat"))
   {
     // lyrs=s — satellite. Subdomain rotation mt0–mt3.
     const int s = (x + y) % 4;
     return QStringLiteral("https://mt%1.google.com/vt/lyrs=s&x=%2&y=%3&z=%4").arg(s).arg(x).arg(y).arg(z);
   }
-  if (id == QLatin1String("google_terrain"))
+  if (id == QStringLiteral("google_terrain"))
   {
     // lyrs=p — terrain + labels (topographic-style). Unofficial.
     const int s = (x + y) % 4;
@@ -75,12 +75,12 @@ inline QString tileUrl(const QString &id, int z, int x, int y)
 
 inline QString attribution(const QString &id)
 {
-  if (id == QLatin1String("esri"))
+  if (id == QStringLiteral("esri"))
   {
     return QStringLiteral(
       "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community");
   }
-  if (id == QLatin1String("google_sat") || id == QLatin1String("google_terrain"))
+  if (id == QStringLiteral("google_sat") || id == QStringLiteral("google_terrain"))
   {
     return QStringLiteral(
       "Google tiles via unofficial URL (no API key) — may break / ToS; prefer official Google Maps Platform");
@@ -90,7 +90,7 @@ inline QString attribution(const QString &id)
 
 inline QString resolutionHints(const QString &id)
 {
-  if (id == QLatin1String("esri"))
+  if (id == QStringLiteral("esri"))
   {
     return QStringLiteral(
       "Slippy zooms ~0–19 (imagery most useful z12–19).\n"
@@ -98,7 +98,7 @@ inline QString resolutionHints(const QString &id)
       "Recommended export longest side: 1024 / 2048 / 4096 px.\n"
       "For detailed rooftops/roads prefer z16–19 source tiles (small bbox).");
   }
-  if (id == QLatin1String("google_sat"))
+  if (id == QStringLiteral("google_sat"))
   {
     return QStringLiteral(
       "UNOFFICIAL — no API key; rate limits / blocks possible.\n"
@@ -106,7 +106,7 @@ inline QString resolutionHints(const QString &id)
       "Tile size 256 px. Export 1024 / 2048 / 4096 px.\n"
       "Keep exports light; do not bulk-scrape.");
   }
-  if (id == QLatin1String("google_terrain"))
+  if (id == QStringLiteral("google_terrain"))
   {
     return QStringLiteral(
       "UNOFFICIAL topographic/terrain style (lyrs=p).\n"
@@ -130,11 +130,11 @@ inline int minZoom(const QString &id)
 inline int maxZoom(const QString &id)
 {
   // Practical slippy maxima for each source.
-  if (id == QLatin1String("google_sat"))
+  if (id == QStringLiteral("google_sat"))
     return 20;
-  if (id == QLatin1String("google_terrain"))
+  if (id == QStringLiteral("google_terrain"))
     return 15; // terrain detail falls off; keep modest max
-  if (id == QLatin1String("esri"))
+  if (id == QStringLiteral("esri"))
     return 19;
   // OSM
   return 19;

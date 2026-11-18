@@ -59,21 +59,23 @@ Smoke tests:
 
 ## Usage
 
-1. **Draw rectangle:** left-drag on empty map (**no Shift**). **Ctrl** = square.  
-2. **Pan:** Space+left-drag, middle-drag, or right-drag. **Zoom Level:** wheel or dropdown (view only).  
-3. **Move/resize:** drag selection body / red handles (Ctrl=square).  
-4. **Search:** address (Nominatim) or `lat, lon`.  
-5. Set **Download CRS** (default Web Mercator), **Detail Level**, optional **Max size (px)**.  
-6. Name / filename / format → **Download selected rectangle**.
+1. **Basemap list** (left): check visibility, drag reorder (top = topmost / **download source**), right-click for info & transparency.  
+2. **Tabs:** Web Mercator (interactive map) · UTM (scaffold placeholder).  
+3. **Draw rectangle:** **double-click** then drag on empty map. **Ctrl** = square.  
+4. **Pan:** Space+left-drag, middle-drag, or right-drag. **Zoom Level:** wheel or dropdown.  
+5. **KML ring** in Selection: Copy / paste + Apply (bbox → selection + fit view).  
+6. Download CRS / Detail Level / Name → **Download selected rectangle**.
 
 ### Draw vs pan (UX)
 
 | Input | Action |
 |--------|--------|
-| Left-drag (empty map) | Draw selection |
+| Double-click+drag (empty map) | Draw selection |
 | Left-drag (handle / body) | Resize / move |
 | Space+left-drag, MMB, RMB | Pan |
-| Wheel / Zoom Level combo | View zoom (basemap min–max) |
+| Wheel / Zoom Level combo | View zoom |
+
+**Download basemap rule:** topmost **checked** layer in the left list is the export tile source (and zoom limits / attribution). Unchecked layers stay off; at least one must remain checked.
 
 ## Search
 
@@ -139,11 +141,12 @@ Example: `2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif`
 - **Selection:** drag **inside** to move; red **handles** to resize; **Ctrl** constrains to a **square** (create or resize); yellow **center** crosshair.
 - **Show UTM zones:** optional map overlay of 6° zone boundaries + labels.
 
-## Right panel (top → bottom)
+## Panels
 
-1. **Basemap info** — basemap, Zoom Level, projection/CRS, UTM overlay, source notes  
-2. **Selection** — search, km label toggle, WGS84 corners / size / UTM zone  
-3. **Export settings** — Download CRS, Detail Level, Max size, folder / name / format / filename + Download
+- **Left (Web Mercator tab):** basemap list (check / reorder / context menu)  
+- **Center:** map canvas  
+- **Right (top → bottom):** Map view (Zoom / projection / download source) → Selection (incl. KML) → Export settings  
+- **UTM tab:** scaffold placeholder (no warped map yet)
 
 ## Known limits
 

@@ -9,7 +9,16 @@
 #include <QRect>
 #include <QRectF>
 #include <QSet>
+#include <QString>
+#include <QVector>
 #include <QWidget>
+
+struct BasemapLayer
+{
+  QString id;
+  bool visible = true;
+  qreal opacity = 1.0; // 0..1
+};
 
 class MapWidget : public QWidget
 {
@@ -25,21 +34,51 @@ public:
 
   QRectF selectionLonLat() const; // WGS84; null rect if none / invalid
   bool hasValidSelection() const; // west<east and north>south
-  QString basemapId() const { return m_basemapId; }
-  ProjectionMode projectionMode() const { return m_projectionMode; }
-  int focusUtmZone() const { return m_focusUtmZone; }
-  bool focusUtmNorthern() const { return m_focusUtmNorthern; }
+  void setSelectionLonLat(const QRectF &lonLatRect);
+  void clearSelection();
+  void fitLonLatRect(const QRectF &lonLatRect, int marginPx = 40);
+
+  // Download / zoom source = topmost checked (visible) layer.
+  QString basemapId() const;
+  QVector<BasemapLayer> layers() const
+  {
+    return m_layers;
+  }
+  void setLayers(const QVector<BasemapLayer> &layers);
+  void setLayerOpacity(const QString &id, qreal opacity);
+  void setLayerVisible(const QString &id, bool visible);
+
+  ProjectionMode projectionMode() const
+  {
+    return m_projectionMode;
+  }
+  int focusUtmZone() const
+  {
+    return m_focusUtmZone;
+  }
+  bool focusUtmNorthern() const
+  {
+    return m_focusUtmNorthern;
+  }
   QString projectionStatusText() const;
 
-  void setBasemapId(const QString &id);
   void setShowUtmZones(bool show);
-  bool showUtmZones() const { return m_showUtmZones; }
+  bool showUtmZones() const
+  {
+    return m_showUtmZones;
+  }
   void setShowExtentLabel(bool show);
-  bool showExtentLabel() const { return m_showExtentLabel; }
+  bool showExtentLabel() const
+  {
+    return m_showExtentLabel;
+  }
   void setProjectionMode(ProjectionMode mode);
 
-  int zoom() const { return m_zoom; }
-  void setZoom(int zoom); // clamped to current basemap min/max
+  int zoom() const
+  {
+    return m_zoom;
+  }
+  void setZoom(int zoom); // clamped to active basemap min/max
   int basemapMinZoom() const;
   int basemapMaxZoom() const;
 
@@ -50,12 +89,14 @@ signals:
   void selectionChanged(const QRectF &lonLatRect); // empty = cleared
   void projectionChanged();
   void zoomChanged(int zoom);
+  void layersChanged();
 
 protected:
   void paintEvent(QPaintEvent *event) override;
   void resizeEvent(QResizeEvent *event) override;
   void wheelEvent(QWheelEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
+  void mouseDoubleClickEvent(QMouseEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void leaveEvent(QEvent *event) override;
@@ -63,13 +104,24 @@ protected:
   void keyReleaseEvent(QKeyEvent *event) override;
 
 private:
-  enum class DragMode { None, Pan, Select, Resize, Move };
+  enum class DragMode
+  {
+    None,
+    Pan,
+    Select,
+    Resize,
+    Move
+  };
   enum class Handle
   {
     None = 0,
-    NW, N, NE,
+    NW,
+    N,
+    NE,
     E,
-    SE, S, SW,
+    SE,
+    S,
+    SW,
     W
   };
 
@@ -88,14 +140,16 @@ private:
   static Qt::CursorShape cursorForHandle(Handle h);
 
   void requestVisibleTiles();
-  void fetchTile(int z, int x, int y);
+  void fetchTile(const QString &basemapId, int z, int x, int y);
+  void drawBasemapLayers(QPainter &p) const;
   void drawUtmOverlay(QPainter &p) const;
   void drawUtmFocusGrid(QPainter &p) const;
   void drawMouseHud(QPainter &p) const;
   void drawSelection(QPainter &p) const;
   void drawExtentLabel(QPainter &p, const QRect &selScreen) const;
   void drawProjectionBadge(QPainter &p) const;
-  static QString tileKey(int z, int x, int y);
+  void beginSelectAt(const QPoint &pos);
+  static QString tileKey(const QString &basemapId, int z, int x, int y);
   static QString formatExtentKm(double widthM, double heightM);
 
   static constexpr int kHandleSize = 10;
@@ -107,7 +161,7 @@ private:
 
   int m_zoom = 3;
   QPointF m_centerLonLat{-20.0, 30.0}; // lon, lat
-  QString m_basemapId = QStringLiteral("osm");
+  QVector<BasemapLayer> m_layers;
   bool m_showUtmZones = false;
   bool m_showExtentLabel = true;
   ProjectionMode m_projectionMode = ProjectionMode::WebMercator;

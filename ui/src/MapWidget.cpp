@@ -23,6 +23,13 @@ MapWidget::MapWidget(QWidget *parent)
   setFocusPolicy(Qt::StrongFocus);
   setMinimumSize(400, 300);
   setCursor(Qt::CrossCursor);
+  // Top of list = topmost drawn / download source.
+  m_layers = {
+    {QStringLiteral("osm"), true, 1.0},
+    {QStringLiteral("esri"), false, 1.0},
+    {QStringLiteral("google_sat"), false, 1.0},
+    {QStringLiteral("google_terrain"), false, 1.0},
+  };
   updateFocusUtmFromView();
 }
 
@@ -36,11 +43,109 @@ bool MapWidget::hasValidSelection() const
   return m_hasSelection && TileMath::isValidLonLatRect(m_selectionLonLat);
 }
 
-void MapWidget::setBasemapId(const QString &id)
+void MapWidget::setSelectionLonLat(const QRectF &lonLatRect)
 {
-  if (m_basemapId == id)
+  const QRectF r = TileMath::normalizeLonLatRect(lonLatRect);
+  if (!TileMath::isValidLonLatRect(r))
+  {
+    clearSelection();
     return;
-  m_basemapId = id;
+  }
+  m_selectionLonLat = r;
+  m_hasSelection = true;
+  updateFocusUtmFromView();
+  emit selectionChanged(m_selectionLonLat);
+  update();
+}
+
+void MapWidget::clearSelection()
+{
+  if (!m_hasSelection)
+  {
+    return;
+  }
+  m_hasSelection = false;
+  m_selectionLonLat = QRectF();
+  emit selectionChanged(QRectF());
+  update();
+}
+
+void MapWidget::fitLonLatRect(const QRectF &lonLatRect, int marginPx)
+{
+  const QRectF r = TileMath::normalizeLonLatRect(lonLatRect);
+  if (!TileMath::isValidLonLatRect(r) || width() < 2 || height() < 2)
+  {
+    return;
+  }
+  const double midLon = 0.5 * (r.left() + r.right());
+  const double midLat = 0.5 * (r.top() + r.bottom());
+  m_centerLonLat = QPointF(midLon, TileMath::clampLat(midLat));
+
+  const int zMin = basemapMinZoom();
+  const int zMax = basemapMaxZoom();
+  const int targetW = qMax(1, width() - 2 * marginPx);
+  const int targetH = qMax(1, height() - 2 * marginPx);
+  int best = zMin;
+  for (int z = zMin; z <= zMax; ++z)
+  {
+    const QPointF tl = TileMath::lonLatToWorld(r.left(), r.top(), z);
+    const QPointF br = TileMath::lonLatToWorld(r.right(), r.bottom(), z);
+    const double w = std::abs(br.x() - tl.x());
+    const double h = std::abs(br.y() - tl.y());
+    if (w <= targetW && h <= targetH)
+    {
+      best = z;
+    }
+    else
+    {
+      break;
+    }
+  }
+  if (best != m_zoom)
+  {
+    m_zoom = best;
+    emit zoomChanged(m_zoom);
+  }
+  m_tiles.clear();
+  m_inflight.clear();
+  updateFocusUtmFromView();
+  if (m_projectionMode == ProjectionMode::UtmFocus)
+  {
+    emit projectionChanged();
+  }
+  requestVisibleTiles();
+  update();
+}
+
+QString MapWidget::basemapId() const
+{
+  // Topmost checked layer drives download / zoom limits / attribution.
+  for (const BasemapLayer &layer : m_layers)
+  {
+    if (layer.visible && Basemap::isSupported(layer.id))
+    {
+      return layer.id;
+    }
+  }
+  return QStringLiteral("osm");
+}
+
+void MapWidget::setLayers(const QVector<BasemapLayer> &layers)
+{
+  m_layers = layers;
+  bool anyVisible = false;
+  for (BasemapLayer &layer : m_layers)
+  {
+    layer.opacity = qBound(0.0, layer.opacity, 1.0);
+    if (layer.visible)
+    {
+      anyVisible = true;
+    }
+  }
+  if (!anyVisible && !m_layers.isEmpty())
+  {
+    m_layers[0].visible = true;
+  }
   const int zMin = basemapMinZoom();
   const int zMax = basemapMaxZoom();
   if (m_zoom < zMin || m_zoom > zMax)
@@ -50,18 +155,70 @@ void MapWidget::setBasemapId(const QString &id)
   }
   m_tiles.clear();
   m_inflight.clear();
-  update();
+  emit layersChanged();
   requestVisibleTiles();
+  update();
+}
+
+void MapWidget::setLayerOpacity(const QString &id, qreal opacity)
+{
+  opacity = qBound(0.0, opacity, 1.0);
+  for (BasemapLayer &layer : m_layers)
+  {
+    if (layer.id == id)
+    {
+      if (qFuzzyCompare(layer.opacity, opacity))
+      {
+        return;
+      }
+      layer.opacity = opacity;
+      emit layersChanged();
+      update();
+      return;
+    }
+  }
+}
+
+void MapWidget::setLayerVisible(const QString &id, bool visible)
+{
+  int visibleCount = 0;
+  for (const BasemapLayer &layer : m_layers)
+  {
+    if (layer.visible)
+    {
+      ++visibleCount;
+    }
+  }
+  for (BasemapLayer &layer : m_layers)
+  {
+    if (layer.id != id)
+    {
+      continue;
+    }
+    if (layer.visible == visible)
+    {
+      return;
+    }
+    if (!visible && visibleCount <= 1)
+    {
+      return; // keep at least one visible
+    }
+    layer.visible = visible;
+    emit layersChanged();
+    requestVisibleTiles();
+    update();
+    return;
+  }
 }
 
 int MapWidget::basemapMinZoom() const
 {
-  return Basemap::minZoom(m_basemapId);
+  return Basemap::minZoom(basemapId());
 }
 
 int MapWidget::basemapMaxZoom() const
 {
-  return Basemap::maxZoom(m_basemapId);
+  return Basemap::maxZoom(basemapId());
 }
 
 void MapWidget::setZoom(int zoom)
@@ -678,22 +835,26 @@ QPointF MapWidget::screenToLonLat(const QPoint &screen) const
   return TileMath::worldToLonLat(screenToWorld(screen), m_zoom);
 }
 
-QString MapWidget::tileKey(int z, int x, int y)
+QString MapWidget::tileKey(const QString &basemapId, int z, int x, int y)
 {
-  return QStringLiteral("%1/%2/%3").arg(z).arg(x).arg(y);
+  return QStringLiteral("%1|%2/%3/%4").arg(basemapId).arg(z).arg(x).arg(y);
 }
 
-void MapWidget::fetchTile(int z, int x, int y)
+void MapWidget::fetchTile(const QString &basemapId, int z, int x, int y)
 {
-  if (!Basemap::isSupported(m_basemapId))
+  if (!Basemap::isSupported(basemapId))
+  {
     return;
+  }
 
-  const QString key = tileKey(z, x, y);
+  const QString key = tileKey(basemapId, z, x, y);
   if (m_tiles.contains(key) || m_inflight.contains(key))
+  {
     return;
+  }
 
   m_inflight.insert(key);
-  const QUrl url(Basemap::tileUrl(m_basemapId, z, x, y));
+  const QUrl url(Basemap::tileUrl(basemapId, z, x, y));
   QNetworkRequest req(url);
   req.setHeader(QNetworkRequest::UserAgentHeader, Basemap::userAgent());
   req.setRawHeader("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
@@ -719,12 +880,6 @@ void MapWidget::fetchTile(int z, int x, int y)
 
 void MapWidget::requestVisibleTiles()
 {
-  if (!Basemap::isSupported(m_basemapId))
-  {
-    update();
-    return;
-  }
-
   const int n = 1 << m_zoom;
   const QPointF tlWorld = screenToWorld(QPoint(0, 0));
   const QPointF brWorld = screenToWorld(QPoint(width(), height()));
@@ -739,10 +894,72 @@ void MapWidget::requestVisibleTiles()
   y0 = qBound(0, y0, n - 1);
   y1 = qBound(0, y1, n - 1);
 
-  for (int x = x0; x <= x1; ++x)
+  bool any = false;
+  for (const BasemapLayer &layer : m_layers)
   {
-    for (int y = y0; y <= y1; ++y)
-      fetchTile(m_zoom, x, y);
+    if (!layer.visible || !Basemap::isSupported(layer.id))
+    {
+      continue;
+    }
+    any = true;
+    for (int x = x0; x <= x1; ++x)
+    {
+      for (int y = y0; y <= y1; ++y)
+      {
+        fetchTile(layer.id, m_zoom, x, y);
+      }
+    }
+  }
+  if (!any)
+  {
+    update();
+  }
+}
+
+void MapWidget::drawBasemapLayers(QPainter &p) const
+{
+  const int n = 1 << m_zoom;
+  const QPointF tlWorld = screenToWorld(QPoint(0, 0));
+  const QPointF brWorld = screenToWorld(QPoint(width(), height()));
+  int x0 = static_cast<int>(std::floor(tlWorld.x() / TileMath::kTileSize));
+  int y0 = static_cast<int>(std::floor(tlWorld.y() / TileMath::kTileSize));
+  int x1 = static_cast<int>(std::floor(brWorld.x() / TileMath::kTileSize));
+  int y1 = static_cast<int>(std::floor(brWorld.y() / TileMath::kTileSize));
+  x0 = qBound(0, x0 - 1, n - 1);
+  x1 = qBound(0, x1 + 1, n - 1);
+  y0 = qBound(0, y0 - 1, n - 1);
+  y1 = qBound(0, y1 + 1, n - 1);
+
+  // Draw bottom→top (list is top-first).
+  for (int i = m_layers.size() - 1; i >= 0; --i)
+  {
+    const BasemapLayer &layer = m_layers.at(i);
+    if (!layer.visible || !Basemap::isSupported(layer.id))
+    {
+      continue;
+    }
+    p.save();
+    p.setOpacity(layer.opacity);
+    for (int x = x0; x <= x1; ++x)
+    {
+      for (int y = y0; y <= y1; ++y)
+      {
+        const QString key = tileKey(layer.id, m_zoom, x, y);
+        const QPointF topLeftScreen = worldToScreen(QPointF(x * TileMath::kTileSize, y * TileMath::kTileSize));
+        const QRect target(qRound(topLeftScreen.x()), qRound(topLeftScreen.y()),
+                   TileMath::kTileSize, TileMath::kTileSize);
+        if (m_tiles.contains(key))
+        {
+          p.drawImage(target, m_tiles.value(key));
+        }
+        else if (i == m_layers.size() - 1 || layer.opacity >= 0.99)
+        {
+          // Placeholder only under the bottom-most paint pass / opaque layer.
+          p.fillRect(target, QColor(45, 55, 65));
+        }
+      }
+    }
+    p.restore();
   }
 }
 
@@ -751,46 +968,16 @@ void MapWidget::paintEvent(QPaintEvent *)
   QPainter p(this);
   p.fillRect(rect(), QColor(30, 40, 50));
 
-  if (!Basemap::isSupported(m_basemapId))
-  {
-    p.setPen(Qt::white);
-    p.drawText(rect(), Qt::AlignCenter,
-           tr("Basemap \"%1\" is not available.").arg(m_basemapId));
-  }
-  else
-  {
-    const int n = 1 << m_zoom;
-    const QPointF tlWorld = screenToWorld(QPoint(0, 0));
-    const QPointF brWorld = screenToWorld(QPoint(width(), height()));
-    int x0 = static_cast<int>(std::floor(tlWorld.x() / TileMath::kTileSize));
-    int y0 = static_cast<int>(std::floor(tlWorld.y() / TileMath::kTileSize));
-    int x1 = static_cast<int>(std::floor(brWorld.x() / TileMath::kTileSize));
-    int y1 = static_cast<int>(std::floor(brWorld.y() / TileMath::kTileSize));
-    x0 = qBound(0, x0 - 1, n - 1);
-    x1 = qBound(0, x1 + 1, n - 1);
-    y0 = qBound(0, y0 - 1, n - 1);
-    y1 = qBound(0, y1 + 1, n - 1);
-
-    for (int x = x0; x <= x1; ++x)
-    {
-      for (int y = y0; y <= y1; ++y)
-      {
-        const QString key = tileKey(m_zoom, x, y);
-        const QPointF topLeftScreen = worldToScreen(QPointF(x * TileMath::kTileSize, y * TileMath::kTileSize));
-        const QRect target(qRound(topLeftScreen.x()), qRound(topLeftScreen.y()),
-                   TileMath::kTileSize, TileMath::kTileSize);
-        if (m_tiles.contains(key))
-          p.drawImage(target, m_tiles.value(key));
-        else
-          p.fillRect(target, QColor(45, 55, 65));
-      }
-    }
-  }
+  drawBasemapLayers(p);
 
   if (m_projectionMode == ProjectionMode::UtmFocus)
+  {
     drawUtmFocusGrid(p);
+  }
   if (m_showUtmZones)
+  {
     drawUtmOverlay(p);
+  }
 
   drawSelection(p);
   drawProjectionBadge(p);
@@ -798,13 +985,14 @@ void MapWidget::paintEvent(QPaintEvent *)
 
   p.setPen(QColor(220, 220, 220));
   p.drawText(8, 18,
-         tr("LMB drag: draw  |  Space/MMB/RMB: pan  |  Handles/body: resize/move  |  Ctrl: square  |  Wheel: zoom (z%1)")
+         tr("Double-click+drag: draw  |  Space/MMB/RMB: pan  |  Handles/body: resize/move  |  Ctrl: square  |  Wheel: z%1")
            .arg(m_zoom));
 
-  if (Basemap::isSupported(m_basemapId))
+  const QString activeId = basemapId();
+  if (Basemap::isSupported(activeId))
   {
     p.setPen(QColor(240, 240, 240));
-    const QString attr = Basemap::attribution(m_basemapId);
+    const QString attr = Basemap::attribution(activeId);
     const QFontMetrics fm(p.font());
     const int w = fm.horizontalAdvance(attr) + 12;
     const QRect attrRect(8, height() - 24, qMin(w, width() - 16), 18);
@@ -885,13 +1073,22 @@ void MapWidget::keyReleaseEvent(QKeyEvent *event)
   QWidget::keyReleaseEvent(event);
 }
 
+void MapWidget::beginSelectAt(const QPoint &pos)
+{
+  m_dragMode = DragMode::Select;
+  m_activeHandle = Handle::None;
+  m_selectStart = pos;
+  m_selectCurrent = pos;
+  setCursor(Qt::CrossCursor);
+}
+
 void MapWidget::mousePressEvent(QMouseEvent *event)
 {
   m_lastMousePos = event->pos();
   m_mouseOnMap = true;
   m_mouseLonLat = screenToLonLat(event->pos());
 
-  // Pan: middle, right, or Space+left (so left alone can draw).
+  // Pan: middle, right, or Space+left.
   const bool panGesture = (event->button() == Qt::MiddleButton)
               || (event->button() == Qt::RightButton)
               || (event->button() == Qt::LeftButton && m_spaceDown);
@@ -913,12 +1110,7 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
       setCursor(Qt::SizeAllCursor);
       return;
     }
-    // Empty map: left-drag draws a new rectangle (no Shift required).
-    m_dragMode = DragMode::Select;
-    m_activeHandle = Handle::None;
-    m_selectStart = event->pos();
-    m_selectCurrent = event->pos();
-    setCursor(Qt::CrossCursor);
+    // Empty map: drawing starts on double-click (see mouseDoubleClickEvent).
     return;
   }
 
@@ -928,6 +1120,23 @@ void MapWidget::mousePressEvent(QMouseEvent *event)
     m_activeHandle = Handle::None;
     setCursor(Qt::ClosedHandCursor);
   }
+}
+
+void MapWidget::mouseDoubleClickEvent(QMouseEvent *event)
+{
+  m_lastMousePos = event->pos();
+  m_mouseOnMap = true;
+  m_mouseLonLat = screenToLonLat(event->pos());
+
+  if (event->button() == Qt::LeftButton && !m_spaceDown
+    && hitTestHandle(event->pos()) == Handle::None
+    && !hitTestSelectionBody(event->pos()))
+  {
+    beginSelectAt(event->pos());
+    event->accept();
+    return;
+  }
+  QWidget::mouseDoubleClickEvent(event);
 }
 
 void MapWidget::mouseMoveEvent(QMouseEvent *event)
