@@ -3,11 +3,13 @@ add_library(MapPreparationCore STATIC
   src/OpenSslPreload.cpp
   src/SmokeExport.cpp
   src/UtmBasemapEngine.cpp
+  src/GdalTools.cpp
   include/MapPreparationCore/Basemap.h
   include/MapPreparationCore/GeoCoords.h
   include/MapPreparationCore/KmlCoords.h
   include/MapPreparationCore/TileMath.h
   include/MapPreparationCore/GeoTiffExporter.h
+  include/MapPreparationCore/GdalTools.h
   include/MapPreparationCore/OpenSslPreload.h
   include/MapPreparationCore/SmokeExport.h
   include/MapPreparationCore/UtmBasemapEngine.h

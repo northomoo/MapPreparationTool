@@ -1,6 +1,7 @@
 #include <MapPreparationUi/MapPreparationWidget.h>
 #include "ui_MapPreparationWidget.h"
 #include <MapPreparationCore/Basemap.h>
+#include <MapPreparationCore/GdalTools.h>
 #include <MapPreparationCore/GeoCoords.h>
 #include <MapPreparationCore/KmlCoords.h>
 #include <MapPreparationCore/TileMath.h>
@@ -477,10 +478,17 @@ void MapPreparationWidget::configureUtmTabForSelection(const QRectF &lonLatRect)
     refreshExportFilename();
   }
 
+  const MapPreparationCore::GdalPaths gdal = MapPreparationCore::GdalTools::detect();
+  const QString backend = gdal.valid
+    ? tr("GDAL gdalwarp preferred (%1)").arg(gdal.version.isEmpty()
+                                               ? gdal.root
+                                               : gdal.version.section(QLatin1Char('\n'), 0, 0))
+    : tr("CPU bilinear fallback (GDAL not found)");
   m_statusLabel->setText(
-    tr("UTM tab configured for UTM %1 / EPSG:%2 — warping Mercator tiles into UTM.")
+    tr("UTM tab configured for UTM %1 / EPSG:%2 — %3.")
       .arg(zones.primary)
-      .arg(zones.primaryEpsg));
+      .arg(zones.primaryEpsg)
+      .arg(backend));
 }
 
 void MapPreparationWidget::updateUtmTabStatus(int epsg, const QString &zoneLabel)

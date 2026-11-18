@@ -1,4 +1,5 @@
 #include <MapPreparationCore/Basemap.h>
+#include <MapPreparationCore/GdalTools.h>
 #include <MapPreparationCore/GeoTiffExporter.h>
 #include <MapPreparationCore/OpenSslPreload.h>
 #include <MapPreparationCore/SmokeExport.h>
@@ -7,6 +8,7 @@
 #include <QApplication>
 #include <QString>
 #include <QStringList>
+#include <QTextStream>
 
 int main(int argc, char *argv[])
 {
@@ -50,6 +52,18 @@ int main(int argc, char *argv[])
     *epsgOut = 3857;
   }
   };
+
+  if (args.contains(QStringLiteral("--gdal-info")))
+  {
+    const MapPreparationCore::GdalPaths gdal = MapPreparationCore::GdalTools::detect(true);
+    QTextStream out(stdout);
+    out << MapPreparationCore::GdalTools::summary(gdal) << '\n';
+    return gdal.valid ? 0 : 1;
+  }
+  if (args.contains(QStringLiteral("--smoke-utm-warp")))
+  {
+    return MapPreparationCore::runSmokeUtmGdalWarp();
+  }
 
   if (args.contains(QStringLiteral("--smoke-export")))
  

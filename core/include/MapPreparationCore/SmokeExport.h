@@ -16,4 +16,7 @@ int runSmokeExport(QApplication &app,
            GeoTiffExporter::Format format,
            int outputEpsg = 3857);
 
+// Synthetic Mercator mosaic → UTM via GdalTools (verifies gdalwarp subprocess).
+int runSmokeUtmGdalWarp();
+
 } // namespace MapPreparationCore

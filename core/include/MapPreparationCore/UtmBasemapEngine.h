@@ -42,6 +42,12 @@ public:
   static QRectF geographicCoverage(double westE, double eastE, double southN, double northN,
                                    int zone, bool northern);
 
+  // "gdalwarp" | "cpu" | empty before first warp.
+  QString lastWarpBackend() const
+  {
+    return m_lastWarpBackend;
+  }
+
 signals:
   void renderFinished(const QImage &image, const UtmRenderRequest &req);
   void renderFailed(const QString &error, const UtmRenderRequest &req);
@@ -51,6 +57,8 @@ private:
   void fetchTiles();
   void onTileFinished();
   void warpAndEmit();
+  QImage buildMercatorMosaic(double *mercWestOut, double *mercNorthOut, double *mercPixelSizeOut) const;
+  QImage warpCpu() const;
   QRgb sampleMosaicBilinear(double worldX, double worldY) const;
 
   QNetworkAccessManager *m_nam = nullptr;
@@ -65,6 +73,7 @@ private:
   QHash<QString, QImage> m_tiles;
   bool m_busy = false;
   int m_activeGeneration = 0;
+  QString m_lastWarpBackend;
 };
 
 } // namespace MapPreparationCore

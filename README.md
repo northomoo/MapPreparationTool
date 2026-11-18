@@ -30,7 +30,7 @@ Keep UI out of Core tests.
 - CMake 3.16+ and Ninja (WinGet)
 - **OpenSSL 1.1** DLLs under `third_party/openssl-1.1/bin` (copied next to the exe on build) for HTTPS tiles
 
-**Not required:** GDAL — GeoTIFF/COG tags and tiling are written by a built-in writer.
+**Optional:** QGIS / OSGeo4W **GDAL** (this machine: `C:\Program Files\QGIS 4.2.3`) speeds up Tab 2 UTM display warps via `gdalwarp` subprocess. Export GeoTIFF/COG still uses the built-in writer (no GDAL link).
 
 ## Why not QWebEngineView + Leaflet?
 
@@ -47,9 +47,11 @@ cmake --build build
 .\build\MapPreparationTool.exe
 ```
 
-Smoke tests:
+Smoke / tooling:
 
 ```powershell
+.\build\MapPreparationTool.exe --gdal-info
+.\build\MapPreparationTool.exe --smoke-utm-warp
 .\build\MapPreparationTool.exe --smoke-export
 .\build\MapPreparationTool.exe --smoke-export --basemap=esri --crs=3857
 .\build\MapPreparationTool.exe --smoke-export --crs=32633
@@ -113,23 +115,37 @@ Besides WGS84 corners, the panel shows **width / height / diagonal (m)** via hav
 ## Map projection
 
 - **Tab 1** basemap tiles stay **Web Mercator (EPSG:3857)** slippy.
-- **Tab 2 (UTM)** fetches Mercator tiles covering the UTM viewport, then **CPU-warps** them into the selection zone CRS (EPSG 326xx/327xx) — QGIS-style on-the-fly reproject for display (no GDAL).
-- UI shows **Active CRS** / Tab 2 status. Tab 1 still has optional **UTM focus** grid overlays on Mercator tiles.
+- **Tab 2 (UTM)** fetches Mercator tiles covering the UTM viewport, then warps them into the selection zone CRS (EPSG 326xx/327xx).
+- UI shows **Active CRS** / Tab 2 status (`gdalwarp` vs CPU). Tab 1 still has optional **UTM focus** grid overlays on Mercator tiles.
 
 ### Tab 2 warp (how it works)
 
 1. Camera is in **UTM meters** (center easting/northing + meters/pixel).
 2. Geographic bbox covering the UTM view → choose slippy zoom ≈ view m/px.
-3. Download ≤ **64** Mercator tiles; stitch; for each output pixel: UTM → lon/lat → Mercator mosaic sample (**bilinear**).
-4. Checked basemap layers composite bottom→top with opacity; last warped patch is cached and repositioned while pan/zoom debounces (~180 ms).
+3. Download ≤ **64** Mercator tiles; stitch to a georeferenced Mercator mosaic (EPSG:3857).
+4. **Preferred:** `gdalwarp` subprocess (QGIS/OSGeo4W) → UTM window PNG → `QImage`. Sets `GDAL_DATA`, `PROJ_DATA`/`PROJ_LIB`, `GDAL_DRIVER_PATH`, and prepends QGIS `bin` to `PATH`.
+5. **Fallback:** per-pixel CPU bilinear if GDAL is missing or `gdalwarp` fails.
+6. Checked basemap layers composite bottom→top with opacity; last patch cached while pan/zoom debounces (~180 ms).
 
-**Limits / tradeoffs:** viewport-sized mosaic only (no full-planet UTM cache); >64 source tiles → zoom in; CPU warp can hitch on large canvases; export GeoTIFF pixels remain Mercator-native (UTM tags axis-aligned, no export warp).
+### GDAL discovery (this PC)
+
+| Item | Path |
+|------|------|
+| Install root | `C:\Program Files\QGIS 4.2.3` |
+| `gdalwarp` | `C:\Program Files\QGIS 4.2.3\bin\gdalwarp.exe` |
+| `GDAL_DATA` | `C:\Program Files\QGIS 4.2.3\apps\gdal\share\gdal` |
+| `PROJ_DATA` | `C:\Program Files\QGIS 4.2.3\share\proj` |
+| Start Menu | `…\Start Menu\Programs\QGIS 4.2.3` → shortcuts into that root |
+
+Also checks `OSGEO4W_ROOT`, `C:\OSGeo4W*`, other `Program Files\QGIS *`, and `PATH`. No MinGW link to QGIS’s MSVC GDAL — subprocess only. Probe: `MapPreparationTool.exe --gdal-info`.
+
+**Limits / tradeoffs:** viewport-sized mosaic only; >64 source tiles → zoom in; CPU fallback can hitch; export GeoTIFF pixels remain Mercator-native (UTM tags axis-aligned, no export warp).
 
 ## UTM overlay (Tab 1)
 
 Checkbox **Show UTM zones** draws standard 6° zone meridians, the equator, and `NN`/`NS` labels. Lightweight native paint (no WebEngine). Norway/Svalbard exceptions not modeled.
 
-## GeoTIFF / COG (no GDAL)
+## GeoTIFF / COG (built-in writer)
 
 - **GeoTIFF / COG:** uncompressed RGB + `ModelTiepoint` / `ModelPixelScale` / GeoKeys for the chosen **Download CRS** (default EPSG:3857; optional UTM 326xx/327xx). COG: 256×256 tiles + overviews. Mosaic pixels stay Mercator tile-native (UTM tagging = axis-aligned bbox, no warp).
 

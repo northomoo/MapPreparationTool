@@ -1,6 +1,7 @@
 #include <MapPreparationCore/UtmBasemapEngine.h>
 
 #include <MapPreparationCore/Basemap.h>
+#include <MapPreparationCore/GdalTools.h>
 #include <MapPreparationCore/GeoCoords.h>
 #include <MapPreparationCore/TileMath.h>
 
@@ -8,6 +9,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPainter>
 #include <QUrl>
 #include <QtMath>
 #include <cmath>
@@ -200,9 +202,19 @@ void UtmBasemapEngine::onTileFinished()
     emit renderFailed(tr("No Mercator tiles downloaded for UTM warp."), m_req);
     return;
   }
-  emit renderProgress(tr("Warping %1 tiles into UTM EPSG:%2…")
-                        .arg(m_tiles.size())
-                        .arg(GeoCoords::utmEpsg(m_req.zone, m_req.northern)));
+  const GdalPaths gdal = GdalTools::detect();
+  if (gdal.valid)
+  {
+    emit renderProgress(tr("Warping %1 tiles → UTM EPSG:%2 via GDAL gdalwarp…")
+                          .arg(m_tiles.size())
+                          .arg(GeoCoords::utmEpsg(m_req.zone, m_req.northern)));
+  }
+  else
+  {
+    emit renderProgress(tr("Warping %1 tiles → UTM EPSG:%2 (CPU bilinear; GDAL not found)…")
+                          .arg(m_tiles.size())
+                          .arg(GeoCoords::utmEpsg(m_req.zone, m_req.northern)));
+  }
   warpAndEmit();
 }
 
@@ -261,7 +273,53 @@ QRgb UtmBasemapEngine::sampleMosaicBilinear(double worldX, double worldY) const
   return qRgb(lerpChan(16), lerpChan(8), lerpChan(0));
 }
 
-void UtmBasemapEngine::warpAndEmit()
+QImage UtmBasemapEngine::buildMercatorMosaic(double *mercWestOut,
+                                             double *mercNorthOut,
+                                             double *mercPixelSizeOut) const
+{
+  const int mosaicW = (m_tileX1 - m_tileX0 + 1) * TileMath::kTileSize;
+  const int mosaicH = (m_tileY1 - m_tileY0 + 1) * TileMath::kTileSize;
+  QImage mosaic(mosaicW, mosaicH, QImage::Format_RGB888);
+  mosaic.fill(QColor(40, 50, 60));
+  QPainter p(&mosaic);
+  for (int x = m_tileX0; x <= m_tileX1; ++x)
+  {
+    for (int y = m_tileY0; y <= m_tileY1; ++y)
+    {
+      const QString key = tileKey(m_slippyZoom, x, y);
+      if (!m_tiles.contains(key))
+      {
+        continue;
+      }
+      const int dx = (x - m_tileX0) * TileMath::kTileSize;
+      const int dy = (y - m_tileY0) * TileMath::kTileSize;
+      p.drawImage(dx, dy, m_tiles.value(key));
+    }
+  }
+  p.end();
+
+  constexpr double R = 6378137.0;
+  constexpr double originShift = M_PI * R;
+  const double mapSizePx = static_cast<double>(TileMath::kTileSize) * static_cast<double>(1 << m_slippyZoom);
+  const double mercPixelSize = (2.0 * originShift) / mapSizePx;
+  const double worldOriginX = static_cast<double>(m_tileX0) * TileMath::kTileSize;
+  const double worldOriginY = static_cast<double>(m_tileY0) * TileMath::kTileSize;
+  if (mercWestOut)
+  {
+    *mercWestOut = worldOriginX * mercPixelSize - originShift;
+  }
+  if (mercNorthOut)
+  {
+    *mercNorthOut = originShift - worldOriginY * mercPixelSize;
+  }
+  if (mercPixelSizeOut)
+  {
+    *mercPixelSizeOut = mercPixelSize;
+  }
+  return mosaic;
+}
+
+QImage UtmBasemapEngine::warpCpu() const
 {
   const int w = m_req.outWidth;
   const int h = m_req.outHeight;
@@ -288,6 +346,51 @@ void UtmBasemapEngine::warpAndEmit()
       line[o + 2] = qBlue(rgb);
     }
   }
+  return out;
+}
+
+void UtmBasemapEngine::warpAndEmit()
+{
+  QImage out;
+  QString gdalError;
+  double mercWest = 0;
+  double mercNorth = 0;
+  double mercPixelSize = 0;
+  const QImage mosaic = buildMercatorMosaic(&mercWest, &mercNorth, &mercPixelSize);
+  const int epsg = GeoCoords::utmEpsg(m_req.zone, m_req.northern);
+
+  if (GdalTools::detect().valid)
+  {
+    out = GdalTools::warpMercatorToUtm(mosaic,
+                                       mercWest,
+                                       mercNorth,
+                                       mercPixelSize,
+                                       epsg,
+                                       m_req.westE,
+                                       m_req.eastE,
+                                       m_req.southN,
+                                       m_req.northN,
+                                       m_req.outWidth,
+                                       m_req.outHeight,
+                                       &gdalError);
+    if (!out.isNull())
+    {
+      m_lastWarpBackend = QStringLiteral("gdalwarp");
+      emit renderProgress(tr("UTM warp via GDAL gdalwarp (EPSG:%1).").arg(epsg));
+    }
+    else
+    {
+      emit renderProgress(tr("GDAL warp failed (%1) — falling back to CPU…")
+                            .arg(gdalError.isEmpty() ? QStringLiteral("unknown") : gdalError));
+    }
+  }
+
+  if (out.isNull())
+  {
+    out = warpCpu();
+    m_lastWarpBackend = QStringLiteral("cpu");
+    emit renderProgress(tr("UTM warp via CPU bilinear (EPSG:%1).").arg(epsg));
+  }
 
   // Opacity is applied by the UI compositor (multi-layer SourceOver).
   Q_UNUSED(m_req.opacity);
@@ -295,7 +398,9 @@ void UtmBasemapEngine::warpAndEmit()
   m_busy = false;
   if (m_failed > 0)
   {
-    emit renderProgress(tr("UTM warp done with %1 missing tiles.").arg(m_failed));
+    emit renderProgress(tr("UTM warp done with %1 missing tiles (%2).")
+                          .arg(m_failed)
+                          .arg(m_lastWarpBackend));
   }
   emit renderFinished(out, m_req);
 }
