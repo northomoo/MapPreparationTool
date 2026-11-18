@@ -1,6 +1,27 @@
 # MapPreparationTool
 
-Local Qt 5.15 Widgets app for selecting a map rectangle and exporting a georeferenced **GeoTIFF** or **Cloud Optimized GeoTIFF (COG)** (WGS84 / EPSG:4326).
+Local Qt 5.15 Widgets app for selecting a map rectangle and exporting a georeferenced **GeoTIFF** or **Cloud Optimized GeoTIFF (COG)** (default download CRS: Web Mercator EPSG:3857).
+
+## Layout
+
+| Target | Path | Role |
+|--------|------|------|
+| **MapPreparationCore** | `core/` | Algorithms, coords (UTM/MGRS), tile math, GeoTIFF/COG export, OpenSSL preload, smoke helper — **no Widgets UI** |
+| **MapPreparationUi** | `ui/` | `MapPreparationWidget` (Qt Designer `.ui`) + `MapWidget` slippy map |
+| **MapPreparationTool** | `app/main.cpp` | Thin app: QApplication + show widget; `--smoke-export` flags |
+
+Style (touched C++): `QStringLiteral`, Allman braces, 2-space indent.
+
+### Unit tests (later)
+
+Add tests against **MapPreparationCore** first (pure helpers in `Basemap` / `GeoCoords` / `TileMath`, then export georef). Example sketch:
+
+```text
+tests/CMakeLists.txt  →  enable_testing() + Qt Test or Catch2
+target_link_libraries(core_tests PRIVATE MapPreparation::Core)
+```
+
+Keep UI out of Core tests.
 
 ## Requirements (this machine)
 
@@ -30,7 +51,8 @@ Smoke tests:
 
 ```powershell
 .\build\MapPreparationTool.exe --smoke-export
-.\build\MapPreparationTool.exe --smoke-export --basemap=esri
+.\build\MapPreparationTool.exe --smoke-export --basemap=esri --crs=3857
+.\build\MapPreparationTool.exe --smoke-export --crs=32633
 .\build\MapPreparationTool.exe --smoke-export-cog
 # files under %TEMP%\MapPreparationToolSmoke\
 ```
