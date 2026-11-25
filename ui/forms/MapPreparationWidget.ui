@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>MapPreparationWidget</class>
- <widget class="QWidget" name="MapPreparationWidget">
+ <widget class="QMainWindow" name="MapPreparationWidget">
   <property name="geometry">
    <rect>
     <x>0</x>
@@ -13,230 +13,222 @@
   <property name="windowTitle">
    <string>MapPreparationTool</string>
   </property>
-  <layout class="QVBoxLayout" name="rootLayout">
-   <property name="leftMargin"><number>4</number></property>
-   <property name="topMargin"><number>4</number></property>
-   <property name="rightMargin"><number>4</number></property>
-   <property name="bottomMargin"><number>4</number></property>
-   <item>
-    <layout class="QHBoxLayout" name="projectBarLayout">
-     <item>
-      <widget class="QPushButton" name="saveProjectBtn">
-       <property name="text"><string>Save project</string></property>
-       <property name="toolTip"><string>Write the current .mpt now (viewport, basemaps, selection…)</string></property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="openProjectBtn">
-       <property name="text"><string>Open…</string></property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QToolButton" name="recentProjectsBtn">
-       <property name="text"><string>Recent</string></property>
-       <property name="popupMode"><enum>QToolButton::InstantPopup</enum></property>
-       <property name="toolButtonStyle"><enum>Qt::ToolButtonTextOnly</enum></property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="projectPathLabel">
-       <property name="text"><string>—</string></property>
-       <property name="styleSheet"><string>color:#555;</string></property>
-      </widget>
-     </item>
-     <item>
-      <spacer name="projectBarSpacer">
-       <property name="orientation"><enum>Qt::Horizontal</enum></property>
-       <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property>
-      </spacer>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <widget class="QSplitter" name="mainSplitter">
-     <property name="orientation"><enum>Qt::Horizontal</enum></property>
-     <widget class="QWidget" name="basemapListPanel">
-      <property name="minimumWidth"><number>180</number></property>
-      <property name="maximumWidth"><number>280</number></property>
-      <layout class="QVBoxLayout" name="basemapListLayout">
-       <property name="leftMargin"><number>4</number></property>
-       <property name="topMargin"><number>4</number></property>
-       <property name="rightMargin"><number>4</number></property>
-       <property name="bottomMargin"><number>4</number></property>
-       <item>
-        <widget class="QLabel" name="basemapListCaption">
-         <property name="text"><string>Basemaps</string></property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QLabel" name="basemapListHint">
-         <property name="wordWrap"><bool>true</bool></property>
-         <property name="styleSheet"><string>color:#555; font-size:11px;</string></property>
-         <property name="text"><string>Global layer list (shared by tabs). Check = visible. Top = download source. Drag to reorder. Right-click for info &amp; opacity.</string></property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QListWidget" name="basemapList">
-         <property name="dragDropMode"><enum>QAbstractItemView::InternalMove</enum></property>
-         <property name="defaultDropAction"><enum>Qt::MoveAction</enum></property>
-         <property name="alternatingRowColors"><bool>true</bool></property>
-         <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
-        </widget>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QTabWidget" name="mapTabs">
-      <property name="currentIndex"><number>0</number></property>
-      <widget class="QWidget" name="mercatorTab">
-       <attribute name="title"><string>Web Mercator</string></attribute>
-       <layout class="QVBoxLayout" name="mercatorLayout">
-        <property name="leftMargin"><number>0</number></property>
-        <property name="topMargin"><number>0</number></property>
-        <property name="rightMargin"><number>0</number></property>
-        <property name="bottomMargin"><number>0</number></property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="centralLayout">
+    <property name="leftMargin"><number>4</number></property>
+    <property name="topMargin"><number>4</number></property>
+    <property name="rightMargin"><number>4</number></property>
+    <property name="bottomMargin"><number>4</number></property>
+    <item>
+ <widget class="QSplitter" name="mainSplitter">
+      <property name="orientation"><enum>Qt::Horizontal</enum></property>
+      <widget class="QWidget" name="basemapListPanel">
+       <property name="minimumWidth"><number>180</number></property>
+       <property name="maximumWidth"><number>280</number></property>
+       <layout class="QVBoxLayout" name="basemapListLayout">
+        <property name="leftMargin"><number>4</number></property>
+        <property name="topMargin"><number>4</number></property>
+        <property name="rightMargin"><number>4</number></property>
+        <property name="bottomMargin"><number>4</number></property>
         <item>
-         <widget class="MapWidget" name="mapWidget" native="true"/>
-        </item>
-       </layout>
-      </widget>
-      <widget class="QWidget" name="utmTab">
-       <attribute name="title"><string>UTM</string></attribute>
-       <layout class="QVBoxLayout" name="utmTabLayout">
-        <property name="leftMargin"><number>0</number></property>
-        <property name="topMargin"><number>0</number></property>
-        <property name="rightMargin"><number>0</number></property>
-        <property name="bottomMargin"><number>0</number></property>
-        <item>
-         <widget class="UtmMapWidget" name="utmMapWidget" native="true"/>
-        </item>
-       </layout>
-      </widget>
-     </widget>
-     <widget class="QScrollArea" name="rightScroll">
-      <property name="widgetResizable"><bool>true</bool></property>
-      <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
-      <property name="minimumWidth"><number>320</number></property>
-      <widget class="QWidget" name="rightPanel">
-       <layout class="QVBoxLayout" name="rightLayout">
-        <item>
-         <widget class="QGroupBox" name="basemapBox">
-          <property name="title"><string>Map view</string></property>
-          <layout class="QFormLayout" name="basemapForm">
-           <item row="0" column="0"><widget class="QLabel" name="zoomLabel"><property name="text"><string>Zoom Level</string></property></widget></item>
-           <item row="0" column="1"><widget class="QComboBox" name="zoomCombo"/></item>
-           <item row="1" column="0"><widget class="QLabel" name="projectionLabelRow"><property name="text"><string>Map projection</string></property></widget></item>
-           <item row="1" column="1"><widget class="QComboBox" name="projectionCombo"/></item>
-           <item row="2" column="0"><widget class="QLabel" name="activeCrsCaption"><property name="text"><string>Active CRS</string></property></widget></item>
-           <item row="2" column="1"><widget class="QLabel" name="projectionLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
-           <item row="3" column="1"><widget class="QCheckBox" name="utmCheck"><property name="text"><string>Show UTM zones</string></property><property name="checked"><bool>true</bool></property></widget></item>
-           <item row="4" column="0"><widget class="QLabel" name="downloadSourceCaption"><property name="text"><string>Download source</string></property></widget></item>
-           <item row="4" column="1"><widget class="QLabel" name="downloadSourceLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>—</string></property></widget></item>
-          </layout>
+         <widget class="QLabel" name="basemapListCaption">
+          <property name="text"><string>Basemaps</string></property>
          </widget>
         </item>
         <item>
-         <widget class="QGroupBox" name="selectionBox">
-          <property name="title"><string>Selection</string></property>
-          <layout class="QFormLayout" name="selectionForm">
-           <item row="0" column="0"><widget class="QLabel" name="searchCaption"><property name="text"><string>Search</string></property></widget></item>
-           <item row="0" column="1">
-            <layout class="QHBoxLayout" name="searchLayout">
-             <item><widget class="QLineEdit" name="searchEdit"><property name="placeholderText"><string>Address or lat, lon  (e.g. 53.20, 8.94)</string></property></widget></item>
-             <item><widget class="QPushButton" name="searchBtn"><property name="text"><string>Go</string></property><property name="maximumWidth"><number>40</number></property></widget></item>
-            </layout>
-           </item>
-           <item row="1" column="1"><widget class="QCheckBox" name="extentLabelCheck"><property name="text"><string>Show size label on rectangle (km)</string></property><property name="checked"><bool>true</bool></property></widget></item>
-           <item row="2" column="0"><widget class="QLabel" name="northCaption"><property name="text"><string>North (lat)</string></property></widget></item>
-           <item row="2" column="1"><widget class="QLabel" name="northLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="3" column="0"><widget class="QLabel" name="southCaption"><property name="text"><string>South (lat)</string></property></widget></item>
-           <item row="3" column="1"><widget class="QLabel" name="southLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="4" column="0"><widget class="QLabel" name="westCaption"><property name="text"><string>West (lon)</string></property></widget></item>
-           <item row="4" column="1"><widget class="QLabel" name="westLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="5" column="0"><widget class="QLabel" name="eastCaption"><property name="text"><string>East (lon)</string></property></widget></item>
-           <item row="5" column="1"><widget class="QLabel" name="eastLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="6" column="0"><widget class="QLabel" name="extentCaption"><property name="text"><string>Extent</string></property></widget></item>
-           <item row="6" column="1"><widget class="QLabel" name="extentLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="7" column="0"><widget class="QLabel" name="metersCaption"><property name="text"><string>Size (m)</string></property></widget></item>
-           <item row="7" column="1"><widget class="QLabel" name="metersLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="8" column="0"><widget class="QLabel" name="utmZoneCaption"><property name="text"><string>UTM zone</string></property></widget></item>
-           <item row="8" column="1"><widget class="QLabel" name="utmZoneLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="9" column="0"><widget class="QLabel" name="kmlCaption"><property name="text"><string>Coords (JSON)</string></property></widget></item>
-           <item row="9" column="1">
-            <layout class="QVBoxLayout" name="kmlLayout">
-             <item>
-              <widget class="QPlainTextEdit" name="kmlEdit">
-               <property name="maximumHeight"><number>96</number></property>
-               <property name="placeholderText"><string>GeoJSON Polygon [lon,lat] … or loose lon,lat pairs</string></property>
-              </widget>
-             </item>
-             <item>
-              <layout class="QHBoxLayout" name="kmlBtnLayout">
-               <item><widget class="QPushButton" name="kmlCopyBtn"><property name="text"><string>Copy</string></property></widget></item>
-               <item><widget class="QPushButton" name="kmlApplyBtn"><property name="text"><string>Apply</string></property></widget></item>
-              </layout>
-             </item>
-            </layout>
-           </item>
-          </layout>
-         </widget>
-        </item>
-        <item>
-         <widget class="QGroupBox" name="exportBox">
-          <property name="title"><string>Export settings</string></property>
-          <layout class="QFormLayout" name="exportForm">
-           <item row="0" column="0"><widget class="QLabel" name="exportCrsCaption"><property name="text"><string>Download CRS</string></property></widget></item>
-           <item row="0" column="1"><widget class="QComboBox" name="exportCrsCombo"/></item>
-           <item row="1" column="0"><widget class="QLabel" name="detailCaption"><property name="text"><string>Detail Level</string></property></widget></item>
-           <item row="1" column="1"><widget class="QComboBox" name="detailLevelCombo"/></item>
-           <item row="2" column="0"><widget class="QLabel" name="detailGsdCaption"><property name="text"><string>≈ pixel size</string></property></widget></item>
-           <item row="2" column="1"><widget class="QLabel" name="detailGsdLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="3" column="0"><widget class="QLabel" name="folderCaption"><property name="text"><string>Export folder</string></property></widget></item>
-           <item row="3" column="1">
-            <layout class="QHBoxLayout" name="folderLayout">
-             <item><widget class="QLineEdit" name="folderEdit"/></item>
-             <item><widget class="QPushButton" name="browseBtn"><property name="text"><string>…</string></property><property name="maximumWidth"><number>32</number></property></widget></item>
-            </layout>
-           </item>
-           <item row="4" column="0"><widget class="QLabel" name="nameCaption"><property name="text"><string>Name</string></property></widget></item>
-           <item row="4" column="1"><widget class="QLineEdit" name="nameEdit"><property name="text"><string>export</string></property><property name="placeholderText"><string>e.g. Berlin-center</string></property></widget></item>
-           <item row="5" column="0"><widget class="QLabel" name="formatCaption"><property name="text"><string>Format</string></property></widget></item>
-           <item row="5" column="1"><widget class="QComboBox" name="formatCombo"/></item>
-           <item row="6" column="0"><widget class="QLabel" name="filenameCaption"><property name="text"><string>Filename</string></property></widget></item>
-           <item row="6" column="1"><widget class="QLineEdit" name="filenameEdit"><property name="placeholderText"><string>YYYY-MM-DD-HH-MM-SS_&lt;NAME&gt;_&lt;MapType&gt;_&lt;EPSG&gt;_&lt;FORMAT&gt;_&lt;LEVEL&gt;.tif</string></property></widget></item>
-          </layout>
-         </widget>
-        </item>
-        <item>
-         <widget class="QPushButton" name="downloadBtn">
-          <property name="enabled"><bool>false</bool></property>
-          <property name="text"><string>Download selected rectangle</string></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QProgressBar" name="progress">
-          <property name="minimum"><number>0</number></property>
-          <property name="maximum"><number>0</number></property>
-          <property name="visible"><bool>false</bool></property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="statusLabel">
+         <widget class="QLabel" name="basemapListHint">
           <property name="wordWrap"><bool>true</bool></property>
-          <property name="text"><string>2×click start → move → 2×click finish. LMB-drag pans (empty map). Handles move rect. Ctrl=square. Esc cancels.</string></property>
+          <property name="styleSheet"><string>color:#555; font-size:11px;</string></property>
+          <property name="text"><string>Global layer list (shared by tabs). Check = visible. Top = download source. Drag to reorder. Right-click for info &amp; opacity.</string></property>
          </widget>
         </item>
         <item>
-         <spacer name="rightSpacer">
-          <property name="orientation"><enum>Qt::Vertical</enum></property>
-          <property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property>
-         </spacer>
+         <widget class="QListWidget" name="basemapList">
+          <property name="dragDropMode"><enum>QAbstractItemView::InternalMove</enum></property>
+          <property name="defaultDropAction"><enum>Qt::MoveAction</enum></property>
+          <property name="alternatingRowColors"><bool>true</bool></property>
+          <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
+         </widget>
         </item>
        </layout>
       </widget>
+      <widget class="QTabWidget" name="mapTabs">
+       <property name="currentIndex"><number>0</number></property>
+       <widget class="QWidget" name="mercatorTab">
+        <attribute name="title"><string>Web Mercator</string></attribute>
+        <layout class="QVBoxLayout" name="mercatorLayout">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="MapWidget" name="mapWidget" native="true"/>
+         </item>
+        </layout>
+       </widget>
+       <widget class="QWidget" name="utmTab">
+        <attribute name="title"><string>UTM</string></attribute>
+        <layout class="QVBoxLayout" name="utmTabLayout">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="UtmMapWidget" name="utmMapWidget" native="true"/>
+         </item>
+        </layout>
+       </widget>
+      </widget>
+      <widget class="QScrollArea" name="rightScroll">
+       <property name="widgetResizable"><bool>true</bool></property>
+       <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
+       <property name="minimumWidth"><number>320</number></property>
+       <widget class="QWidget" name="rightPanel">
+        <layout class="QVBoxLayout" name="rightLayout">
+         <item>
+          <widget class="QGroupBox" name="basemapBox">
+           <property name="title"><string>Map view</string></property>
+           <layout class="QFormLayout" name="basemapForm">
+            <item row="0" column="0"><widget class="QLabel" name="zoomLabel"><property name="text"><string>Zoom Level</string></property></widget></item>
+            <item row="0" column="1"><widget class="QComboBox" name="zoomCombo"/></item>
+            <item row="1" column="0"><widget class="QLabel" name="projectionLabelRow"><property name="text"><string>Map projection</string></property></widget></item>
+            <item row="1" column="1"><widget class="QComboBox" name="projectionCombo"/></item>
+            <item row="2" column="0"><widget class="QLabel" name="activeCrsCaption"><property name="text"><string>Active CRS</string></property></widget></item>
+            <item row="2" column="1"><widget class="QLabel" name="projectionLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
+            <item row="3" column="1"><widget class="QCheckBox" name="utmCheck"><property name="text"><string>Show UTM zones</string></property><property name="checked"><bool>true</bool></property></widget></item>
+            <item row="4" column="0"><widget class="QLabel" name="downloadSourceCaption"><property name="text"><string>Download source</string></property></widget></item>
+            <item row="4" column="1"><widget class="QLabel" name="downloadSourceLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>—</string></property></widget></item>
+           </layout>
+          </widget>
+         </item>
+         <item>
+          <widget class="QGroupBox" name="selectionBox">
+           <property name="title"><string>Selection</string></property>
+           <layout class="QFormLayout" name="selectionForm">
+            <item row="0" column="0"><widget class="QLabel" name="searchCaption"><property name="text"><string>Search</string></property></widget></item>
+            <item row="0" column="1">
+             <layout class="QHBoxLayout" name="searchLayout">
+              <item><widget class="QLineEdit" name="searchEdit"><property name="placeholderText"><string>Address or lat, lon  (e.g. 53.20, 8.94)</string></property></widget></item>
+              <item><widget class="QPushButton" name="searchBtn"><property name="text"><string>Go</string></property><property name="maximumWidth"><number>40</number></property></widget></item>
+             </layout>
+            </item>
+            <item row="1" column="1"><widget class="QCheckBox" name="extentLabelCheck"><property name="text"><string>Show size label on rectangle (km)</string></property><property name="checked"><bool>true</bool></property></widget></item>
+            <item row="2" column="0"><widget class="QLabel" name="northCaption"><property name="text"><string>North (lat)</string></property></widget></item>
+            <item row="2" column="1"><widget class="QLabel" name="northLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item row="3" column="0"><widget class="QLabel" name="southCaption"><property name="text"><string>South (lat)</string></property></widget></item>
+            <item row="3" column="1"><widget class="QLabel" name="southLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item row="4" column="0"><widget class="QLabel" name="westCaption"><property name="text"><string>West (lon)</string></property></widget></item>
+            <item row="4" column="1"><widget class="QLabel" name="westLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item row="5" column="0"><widget class="QLabel" name="eastCaption"><property name="text"><string>East (lon)</string></property></widget></item>
+            <item row="5" column="1"><widget class="QLabel" name="eastLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item row="6" column="0"><widget class="QLabel" name="extentCaption"><property name="text"><string>Extent</string></property></widget></item>
+            <item row="6" column="1"><widget class="QLabel" name="extentLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item row="7" column="0"><widget class="QLabel" name="metersCaption"><property name="text"><string>Size (m)</string></property></widget></item>
+            <item row="7" column="1"><widget class="QLabel" name="metersLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item row="8" column="0"><widget class="QLabel" name="utmZoneCaption"><property name="text"><string>UTM zone</string></property></widget></item>
+            <item row="8" column="1"><widget class="QLabel" name="utmZoneLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item row="9" column="0"><widget class="QLabel" name="kmlCaption"><property name="text"><string>Coords (JSON)</string></property></widget></item>
+            <item row="9" column="1">
+             <layout class="QVBoxLayout" name="kmlLayout">
+              <item>
+               <widget class="QPlainTextEdit" name="kmlEdit">
+                <property name="maximumHeight"><number>96</number></property>
+                <property name="placeholderText"><string>GeoJSON Polygon [lon,lat] … or loose lon,lat pairs</string></property>
+               </widget>
+              </item>
+              <item>
+               <layout class="QHBoxLayout" name="kmlBtnLayout">
+                <item><widget class="QPushButton" name="kmlCopyBtn"><property name="text"><string>Copy</string></property></widget></item>
+                <item><widget class="QPushButton" name="kmlApplyBtn"><property name="text"><string>Apply</string></property></widget></item>
+               </layout>
+              </item>
+             </layout>
+            </item>
+           </layout>
+          </widget>
+         </item>
+         <item>
+          <widget class="QGroupBox" name="exportBox">
+           <property name="title"><string>Export settings</string></property>
+           <layout class="QFormLayout" name="exportForm">
+            <item row="0" column="0"><widget class="QLabel" name="exportCrsCaption"><property name="text"><string>Download CRS</string></property></widget></item>
+            <item row="0" column="1"><widget class="QComboBox" name="exportCrsCombo"/></item>
+            <item row="1" column="0"><widget class="QLabel" name="detailCaption"><property name="text"><string>Detail Level</string></property></widget></item>
+            <item row="1" column="1"><widget class="QComboBox" name="detailLevelCombo"/></item>
+            <item row="2" column="0"><widget class="QLabel" name="detailGsdCaption"><property name="text"><string>≈ pixel size</string></property></widget></item>
+            <item row="2" column="1"><widget class="QLabel" name="detailGsdLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+            <item row="3" column="0"><widget class="QLabel" name="folderCaption"><property name="text"><string>Export folder</string></property></widget></item>
+            <item row="3" column="1">
+             <layout class="QHBoxLayout" name="folderLayout">
+              <item><widget class="QLineEdit" name="folderEdit"/></item>
+              <item><widget class="QPushButton" name="browseBtn"><property name="text"><string>…</string></property><property name="maximumWidth"><number>32</number></property></widget></item>
+             </layout>
+            </item>
+            <item row="4" column="0"><widget class="QLabel" name="nameCaption"><property name="text"><string>Name</string></property></widget></item>
+            <item row="4" column="1"><widget class="QLineEdit" name="nameEdit"><property name="text"><string>export</string></property><property name="placeholderText"><string>e.g. Berlin-center</string></property></widget></item>
+            <item row="5" column="0"><widget class="QLabel" name="formatCaption"><property name="text"><string>Format</string></property></widget></item>
+            <item row="5" column="1"><widget class="QComboBox" name="formatCombo"/></item>
+            <item row="6" column="0"><widget class="QLabel" name="filenameCaption"><property name="text"><string>Filename</string></property></widget></item>
+            <item row="6" column="1"><widget class="QLineEdit" name="filenameEdit"><property name="placeholderText"><string>YYYY-MM-DD-HH-MM-SS_&lt;NAME&gt;_&lt;MapType&gt;_&lt;EPSG&gt;_&lt;FORMAT&gt;_&lt;LEVEL&gt;.tif</string></property></widget></item>
+           </layout>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="downloadBtn">
+           <property name="enabled"><bool>false</bool></property>
+           <property name="text"><string>Download selected rectangle</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QProgressBar" name="progress">
+           <property name="minimum"><number>0</number></property>
+           <property name="maximum"><number>0</number></property>
+           <property name="visible"><bool>false</bool></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="statusLabel">
+           <property name="wordWrap"><bool>true</bool></property>
+           <property name="text"><string>2×click start → move → 2×click finish. LMB-drag pans (empty map). Handles move rect. Ctrl=square. Esc cancels.</string></property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="rightSpacer">
+           <property name="orientation"><enum>Qt::Vertical</enum></property>
+           <property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property>
+          </spacer>
+         </item>
+        </layout>
+       </widget>
+      </widget>
      </widget>
-    </widget>
-   </item>
-  </layout>
+    </item>
+   </layout>
+  </widget>
+  <widget class="QMenuBar" name="menubar">
+   <property name="geometry">
+    <rect>
+     <x>0</x>
+     <y>0</y>
+     <width>1400</width>
+     <height>22</height>
+    </rect>
+   </property>
+  </widget>
+  <widget class="QStatusBar" name="statusbar"/>
+  <widget class="QToolBar" name="projectToolBar">
+   <property name="windowTitle"><string>Project</string></property>
+   <property name="movable"><bool>false</bool></property>
+   <property name="iconSize">
+    <size>
+     <width>16</width>
+     <height>16</height>
+    </size>
+   </property>
+   <property name="toolButtonStyle"><enum>Qt::ToolButtonIconOnly</enum></property>
+   <attribute name="toolBarArea"><enum>TopToolBarArea</enum></attribute>
+   <attribute name="toolBarBreak"><bool>false</bool></attribute>
+  </widget>
  </widget>
  <customwidgets>
   <customwidget>

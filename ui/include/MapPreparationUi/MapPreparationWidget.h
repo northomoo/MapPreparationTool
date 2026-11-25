@@ -5,13 +5,14 @@
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QMainWindow>
 #include <QTimer>
-#include <QWidget>
 
 #include <memory>
 
 class MapWidget;
 class UtmMapWidget;
+class QAction;
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
@@ -27,13 +28,14 @@ class QNetworkReply;
 class QPoint;
 class QCloseEvent;
 class QMenu;
+class QToolBar;
 
 namespace Ui
 {
 class MapPreparationWidget;
 }
 
-class MapPreparationWidget : public QWidget
+class MapPreparationWidget : public QMainWindow
 {
   Q_OBJECT
 public:
@@ -77,12 +79,15 @@ private slots:
   void onExportFinished(const QString &path);
   void onExportFailed(const QString &error);
   void saveProjectNow();
+  void onNewProjectClicked();
   void onSaveProjectClicked();
   void onOpenProjectClicked();
+  void onExitClicked();
   void rebuildRecentMenu();
 
 private:
   void wireUiPointers();
+  void setupProjectMenus();
   void populateStaticCombos();
   void populateBasemapList();
   void applyBasemapListToMap();
@@ -161,11 +166,13 @@ private:
   QLabel *m_statusLabel = nullptr;
   QProgressBar *m_progress = nullptr;
   QPushButton *m_downloadBtn = nullptr;
-  QPushButton *m_saveProjectBtn = nullptr;
-  QPushButton *m_openProjectBtn = nullptr;
-  QToolButton *m_recentProjectsBtn = nullptr;
-  QLabel *m_projectPathLabel = nullptr;
+  QAction *m_actionNewProject = nullptr;
+  QAction *m_actionOpenProject = nullptr;
+  QAction *m_actionSaveProject = nullptr;
+  QAction *m_actionExit = nullptr;
   QMenu *m_recentMenu = nullptr;
+  QToolButton *m_recentToolButton = nullptr;
+  QLabel *m_projectPathLabel = nullptr;
 
   bool m_exporting = false;
   UtmMapWidget *m_utmMap = nullptr;

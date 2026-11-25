@@ -11,6 +11,7 @@
 #include <MapPreparationUi/UtmMapWidget.h>
 
 #include <QAbstractItemModel>
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -26,13 +27,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
-#include <QToolButton>
-#include <QAction>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -42,9 +43,13 @@
 #include <QRegularExpression>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QStandardItemModel>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QTimer>
+#include <QToolBar>
+#include <QToolButton>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVBoxLayout>
@@ -54,7 +59,7 @@ using MapPreparationCore::ProjectFile;
 using MapPreparationCore::ProjectState;
 
 MapPreparationWidget::MapPreparationWidget(QWidget *parent)
-  : QWidget(parent)
+  : QMainWindow(parent)
   , ui(new Ui::MapPreparationWidget)
   , m_exporter(new GeoTiffExporter(this))
   , m_searchNam(new QNetworkAccessManager(this))
@@ -62,6 +67,7 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   m_lastNominatimAt.invalidate();
   ui->setupUi(this);
   wireUiPointers();
+  setupProjectMenus();
   populateStaticCombos();
   populateBasemapList();
 
@@ -162,20 +168,6 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   rebuildDetailLevelCombo();
   connect(m_browseBtn, &QPushButton::clicked, this, &MapPreparationWidget::browseFolder);
   connect(m_downloadBtn, &QPushButton::clicked, this, &MapPreparationWidget::downloadSelection);
-  if (m_saveProjectBtn)
-  {
-    connect(m_saveProjectBtn, &QPushButton::clicked, this, &MapPreparationWidget::onSaveProjectClicked);
-  }
-  if (m_openProjectBtn)
-  {
-    connect(m_openProjectBtn, &QPushButton::clicked, this, &MapPreparationWidget::onOpenProjectClicked);
-  }
-  if (m_recentProjectsBtn)
-  {
-    m_recentMenu = new QMenu(m_recentProjectsBtn);
-    m_recentProjectsBtn->setMenu(m_recentMenu);
-    connect(m_recentMenu, &QMenu::aboutToShow, this, &MapPreparationWidget::rebuildRecentMenu);
-  }
   connect(m_exporter, &GeoTiffExporter::progress, this, &MapPreparationWidget::onExportProgress);
   connect(m_exporter, &GeoTiffExporter::finished, this, &MapPreparationWidget::onExportFinished);
   connect(m_exporter, &GeoTiffExporter::failed, this, &MapPreparationWidget::onExportFailed);
@@ -229,10 +221,63 @@ void MapPreparationWidget::wireUiPointers()
   m_progress = ui->progress;
   m_statusLabel = ui->statusLabel;
   m_utmMap = ui->utmMapWidget;
-  m_saveProjectBtn = ui->saveProjectBtn;
-  m_openProjectBtn = ui->openProjectBtn;
-  m_recentProjectsBtn = ui->recentProjectsBtn;
-  m_projectPathLabel = ui->projectPathLabel;
+}
+
+void MapPreparationWidget::setupProjectMenus()
+{
+  const QStyle *st = style();
+  m_actionNewProject = new QAction(st->standardIcon(QStyle::SP_FileIcon), tr("&New Project…"), this);
+  m_actionNewProject->setShortcut(QKeySequence::New);
+  m_actionNewProject->setToolTip(tr("Create a new .mpt project"));
+
+  m_actionOpenProject = new QAction(st->standardIcon(QStyle::SP_DirOpenIcon), tr("&Open…"), this);
+  m_actionOpenProject->setShortcut(QKeySequence::Open);
+  m_actionOpenProject->setToolTip(tr("Open an existing .mpt project"));
+
+  m_actionSaveProject = new QAction(st->standardIcon(QStyle::SP_DialogSaveButton), tr("&Save"), this);
+  m_actionSaveProject->setShortcut(QKeySequence::Save);
+  m_actionSaveProject->setToolTip(tr("Write the current .mpt now (viewport, basemaps, selection…)"));
+
+  m_actionExit = new QAction(tr("E&xit"), this);
+  m_actionExit->setShortcut(QKeySequence::Quit);
+  m_actionExit->setMenuRole(QAction::QuitRole);
+
+  m_recentMenu = new QMenu(tr("&Recent"), this);
+  connect(m_recentMenu, &QMenu::aboutToShow, this, &MapPreparationWidget::rebuildRecentMenu);
+
+  QMenu *fileMenu = menuBar()->addMenu(tr("&File"));
+  fileMenu->addAction(m_actionNewProject);
+  fileMenu->addAction(m_actionOpenProject);
+  fileMenu->addMenu(m_recentMenu);
+  fileMenu->addSeparator();
+  fileMenu->addAction(m_actionSaveProject);
+  fileMenu->addSeparator();
+  fileMenu->addAction(m_actionExit);
+
+  QToolBar *tb = ui->projectToolBar;
+  tb->clear();
+  tb->addAction(m_actionNewProject);
+  tb->addAction(m_actionOpenProject);
+  tb->addAction(m_actionSaveProject);
+  m_recentToolButton = new QToolButton(tb);
+  m_recentToolButton->setIcon(st->standardIcon(QStyle::SP_FileDialogDetailedView));
+  m_recentToolButton->setToolTip(tr("Recent projects"));
+  m_recentToolButton->setPopupMode(QToolButton::InstantPopup);
+  m_recentToolButton->setMenu(m_recentMenu);
+  m_recentToolButton->setAutoRaise(true);
+  tb->addWidget(m_recentToolButton);
+
+  m_projectPathLabel = new QLabel(QStringLiteral("—"), this);
+  m_projectPathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  m_projectPathLabel->setStyleSheet(QStringLiteral("color:#555;"));
+  statusBar()->addWidget(m_projectPathLabel, 1);
+
+  connect(m_actionNewProject, &QAction::triggered, this, &MapPreparationWidget::onNewProjectClicked);
+  connect(m_actionOpenProject, &QAction::triggered, this, &MapPreparationWidget::onOpenProjectClicked);
+  connect(m_actionSaveProject, &QAction::triggered, this, &MapPreparationWidget::onSaveProjectClicked);
+  connect(m_actionExit, &QAction::triggered, this, &MapPreparationWidget::onExitClicked);
+
+  rebuildRecentMenu();
 }
 
 void MapPreparationWidget::populateStaticCombos()
@@ -1156,6 +1201,19 @@ void MapPreparationWidget::saveProjectNow()
   RecentProjects::add(m_mptPath);
 }
 
+void MapPreparationWidget::onNewProjectClicked()
+{
+  saveProjectNow();
+  ProjectStartupDialog dlg(this);
+  if (dlg.exec() != QDialog::Accepted
+      || dlg.resultKind() == ProjectStartupDialog::Result::Cancelled
+      || dlg.mptPath().isEmpty())
+  {
+    return;
+  }
+  loadProject(dlg.mptPath());
+}
+
 void MapPreparationWidget::onSaveProjectClicked()
 {
   if (m_mptPath.isEmpty())
@@ -1191,6 +1249,11 @@ void MapPreparationWidget::onOpenProjectClicked()
     return;
   }
   loadProject(path);
+}
+
+void MapPreparationWidget::onExitClicked()
+{
+  close();
 }
 
 void MapPreparationWidget::rebuildRecentMenu()
@@ -1246,7 +1309,7 @@ void MapPreparationWidget::updateWindowTitle()
 void MapPreparationWidget::closeEvent(QCloseEvent *event)
 {
   saveProjectNow();
-  QWidget::closeEvent(event);
+  QMainWindow::closeEvent(event);
 }
 
 QString MapPreparationWidget::sanitizeName(const QString &raw)
