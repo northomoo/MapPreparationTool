@@ -92,6 +92,10 @@ int main(int argc, char *argv[])
 
   MapPreparationWidget window;
   window.resize(1320, 820);
+  if (!window.ensureProject())
+  {
+    return 0;
+  }
   window.show();
   return app.exec();
 }

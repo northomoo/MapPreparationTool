@@ -97,6 +97,7 @@ signals:
   void selectionCommitted(const QRectF &lonLatRect);
   void projectionChanged();
   void zoomChanged(int zoom);
+  void viewChanged(); // pan/zoom — viewport changed
   void layersChanged();
 
 protected:
@@ -153,6 +154,7 @@ private:
   void drawUtmOverlay(QPainter &p) const;
   void drawUtmFocusGrid(QPainter &p) const;
   void drawUtmZoneEdgeLabel(QPainter &p) const;
+  void drawScaleBar(QPainter &p) const;
   void drawMouseHud(QPainter &p) const;
   void drawSelection(QPainter &p) const;
   void drawExtentLabel(QPainter &p, const QRect &selScreen) const;

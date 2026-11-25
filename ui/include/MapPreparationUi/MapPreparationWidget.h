@@ -1,9 +1,11 @@
 #pragma once
 
 #include <MapPreparationCore/GeoTiffExporter.h>
+#include <MapPreparationCore/ProjectFile.h>
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QTimer>
 #include <QWidget>
 
 #include <memory>
@@ -22,6 +24,7 @@ class QProgressBar;
 class QNetworkAccessManager;
 class QNetworkReply;
 class QPoint;
+class QCloseEvent;
 
 namespace Ui
 {
@@ -34,6 +37,17 @@ class MapPreparationWidget : public QWidget
 public:
   explicit MapPreparationWidget(QWidget *parent = nullptr);
   ~MapPreparationWidget() override;
+
+  // Returns false if user cancelled project startup (caller should quit).
+  bool ensureProject();
+
+  QString projectMptPath() const
+  {
+    return m_mptPath;
+  }
+
+protected:
+  void closeEvent(QCloseEvent *event) override;
 
 private slots:
   void onSelectionChanged(const QRectF &lonLatRect);
@@ -52,6 +66,7 @@ private slots:
   void onBasemapRowsMoved();
   void onBasemapContextMenu(const QPoint &pos);
   void onMapLayersChanged();
+  void onMapViewChanged();
   void copyKmlRing();
   void applyKmlRing();
   void browseFolder();
@@ -59,6 +74,7 @@ private slots:
   void onExportProgress(const QString &message);
   void onExportFinished(const QString &path);
   void onExportFailed(const QString &error);
+  void saveProjectNow();
 
 private:
   void wireUiPointers();
@@ -86,6 +102,13 @@ private:
   int selectedExportEpsg() const;
   GeoTiffExporter::Format selectedFormat() const;
   QString activeBasemapId() const;
+
+  bool loadProject(const QString &mptPath);
+  void applyProjectState(const MapPreparationCore::ProjectState &state);
+  MapPreparationCore::ProjectState captureProjectState() const;
+  void setExportFolderFromProject();
+  void scheduleProjectSave();
+  void updateWindowTitle();
 
   std::unique_ptr<Ui::MapPreparationWidget> ui;
 
@@ -136,4 +159,9 @@ private:
 
   bool m_exporting = false;
   UtmMapWidget *m_utmMap = nullptr;
+
+  QString m_mptPath;
+  QString m_projectName;
+  QTimer m_saveDebounce;
+  bool m_loadingProject = false;
 };

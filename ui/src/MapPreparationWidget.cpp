@@ -3,20 +3,24 @@
 #include <MapPreparationCore/Basemap.h>
 #include <MapPreparationCore/GeoCoords.h>
 #include <MapPreparationCore/KmlCoords.h>
+#include <MapPreparationCore/ProjectFile.h>
 #include <MapPreparationCore/TileMath.h>
 #include <MapPreparationUi/MapWidget.h>
+#include <MapPreparationUi/ProjectStartupDialog.h>
 #include <MapPreparationUi/UtmMapWidget.h>
 
 #include <QAbstractItemModel>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -42,6 +46,9 @@
 #include <QUrlQuery>
 #include <QVBoxLayout>
 #include <cmath>
+
+using MapPreparationCore::ProjectFile;
+using MapPreparationCore::ProjectState;
 
 MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   : QWidget(parent)
@@ -95,8 +102,13 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   m_utmCheck->setChecked(true);
   m_map->setShowUtmZones(true);
 
-  m_folderEdit->setText(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-                        + QStringLiteral("/MapPreparationTool"));
+  m_folderEdit->setReadOnly(true);
+  m_folderEdit->setToolTip(tr("Downloads go to the current project’s export/ folder."));
+  m_browseBtn->setToolTip(tr("Reset export folder to <project>/export/"));
+
+  m_saveDebounce.setSingleShot(true);
+  m_saveDebounce.setInterval(750);
+  connect(&m_saveDebounce, &QTimer::timeout, this, &MapPreparationWidget::saveProjectNow);
 
   updateDownloadSourceLabel();
   updateExportCrsCombo(QRectF());
@@ -111,6 +123,7 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   connect(m_map, &MapWidget::selectionChanged, this, &MapPreparationWidget::onSelectionChanged);
   connect(m_map, &MapWidget::projectionChanged, this, &MapPreparationWidget::onMapProjectionChanged);
   connect(m_map, &MapWidget::zoomChanged, this, &MapPreparationWidget::onMapZoomChanged);
+  connect(m_map, &MapWidget::viewChanged, this, &MapPreparationWidget::onMapViewChanged);
   connect(m_map, &MapWidget::layersChanged, this, &MapPreparationWidget::onMapLayersChanged);
   if (m_utmMap)
   {
@@ -414,6 +427,7 @@ void MapPreparationWidget::onSelectionChanged(const QRectF &lonLatRect)
           && lonLatRect.right() > lonLatRect.left()
           && lonLatRect.top() > lonLatRect.bottom();
   m_downloadBtn->setEnabled(ok && !m_exporting);
+  scheduleProjectSave();
 }
 
 void MapPreparationWidget::updateExportCrsCombo(const QRectF &lonLatRect)
@@ -454,9 +468,14 @@ void MapPreparationWidget::updateExportCrsCombo(const QRectF &lonLatRect)
 void MapPreparationWidget::onExportCrsChanged(int index)
 {
   if (m_updatingExportCrs || index < 0)
+  {
     return;
+  }
   if (!m_filenameTouched)
+  {
     refreshExportFilename();
+  }
+  scheduleProjectSave();
   const int epsg = selectedExportEpsg();
   if (epsg == 3857)
   {
@@ -709,6 +728,7 @@ void MapPreparationWidget::onDetailLevelChanged(int index)
   updateDetailGsdLabel();
   m_statusLabel->setText(
     tr("Detail Level: z%1 — export mosaic at native tile size (no pixel max cap).").arg(z));
+  scheduleProjectSave();
 }
 
 void MapPreparationWidget::onMapZoomChanged(int zoom)
@@ -743,7 +763,10 @@ void MapPreparationWidget::onMapProjectionChanged()
 void MapPreparationWidget::onFormatChanged(int)
 {
   if (!m_filenameTouched)
+  {
     refreshExportFilename();
+  }
+  scheduleProjectSave();
 }
 
 void MapPreparationWidget::onUtmToggled(bool checked)
@@ -893,9 +916,185 @@ void MapPreparationWidget::onGeocodeFinished()
 
 void MapPreparationWidget::browseFolder()
 {
-  const QString dir = QFileDialog::getExistingDirectory(this, tr("Target folder"), m_folderEdit->text());
-  if (!dir.isEmpty())
-    m_folderEdit->setText(dir);
+  // Export destination is always the project export/ folder.
+  setExportFolderFromProject();
+  m_statusLabel->setText(tr("Export folder reset to project export/: %1").arg(m_folderEdit->text()));
+}
+
+bool MapPreparationWidget::ensureProject()
+{
+  ProjectStartupDialog dlg(this);
+  if (dlg.exec() != QDialog::Accepted
+      || dlg.resultKind() == ProjectStartupDialog::Result::Cancelled
+      || dlg.mptPath().isEmpty())
+  {
+    return false;
+  }
+  return loadProject(dlg.mptPath());
+}
+
+bool MapPreparationWidget::loadProject(const QString &mptPath)
+{
+  ProjectState state;
+  QString err;
+  if (!ProjectFile::load(mptPath, &state, &err))
+  {
+    QMessageBox::critical(this, tr("Open project"), err);
+    return false;
+  }
+  m_mptPath = mptPath;
+  m_projectName = state.name;
+  applyProjectState(state);
+  setExportFolderFromProject();
+  updateWindowTitle();
+  m_statusLabel->setText(tr("Project loaded: %1").arg(m_mptPath));
+  return true;
+}
+
+void MapPreparationWidget::applyProjectState(const ProjectState &state)
+{
+  m_loadingProject = true;
+  m_projectName = state.name;
+  m_preferredDetailZoom = state.detailZoom;
+
+  if (m_map)
+  {
+    m_map->goToLonLat(state.centerLon, state.centerLat, state.zoom);
+    if (state.hasSelection)
+    {
+      m_map->setSelectionLonLat(state.selectionLonLat);
+    }
+    else
+    {
+      m_map->clearSelection();
+    }
+
+    // Prefer saved basemap as topmost checked.
+    QVector<BasemapLayer> layers = m_map->layers();
+    for (BasemapLayer &layer : layers)
+    {
+      layer.visible = (layer.id == state.basemapId);
+    }
+    bool any = false;
+    for (const BasemapLayer &layer : layers)
+    {
+      any = any || layer.visible;
+    }
+    if (!any && !layers.isEmpty())
+    {
+      layers[0].visible = true;
+    }
+    m_map->setLayers(layers);
+    populateBasemapList();
+  }
+
+  rebuildZoomCombo();
+  rebuildDetailLevelCombo();
+  const int detailIdx = m_detailLevelCombo->findData(state.detailZoom);
+  if (detailIdx >= 0)
+  {
+    m_detailLevelCombo->setCurrentIndex(detailIdx);
+  }
+
+  updateExportCrsCombo(state.hasSelection ? state.selectionLonLat : QRectF());
+  const int crsIdx = m_exportCrsCombo->findData(state.exportEpsg);
+  if (crsIdx >= 0)
+  {
+    m_exportCrsCombo->setCurrentIndex(crsIdx);
+  }
+
+  const int fmtIdx = m_formatCombo->findData(state.formatId);
+  if (fmtIdx >= 0)
+  {
+    m_formatCombo->setCurrentIndex(fmtIdx);
+  }
+  if (!state.exportName.isEmpty())
+  {
+    m_nameEdit->setText(state.exportName);
+  }
+  refreshExportFilename();
+  updateDetailGsdLabel();
+  updateProjectionLabel();
+  m_loadingProject = false;
+}
+
+ProjectState MapPreparationWidget::captureProjectState() const
+{
+  ProjectState s;
+  s.name = m_projectName.isEmpty() ? QFileInfo(m_mptPath).completeBaseName() : m_projectName;
+  if (m_map)
+  {
+    s.centerLon = m_map->centerLonLat().x();
+    s.centerLat = m_map->centerLonLat().y();
+    s.zoom = m_map->zoom();
+    if (m_map->hasValidSelection())
+    {
+      s.hasSelection = true;
+      s.selectionLonLat = m_map->selectionLonLat();
+    }
+  }
+  s.detailZoom = selectedDetailZoom();
+  s.exportEpsg = selectedExportEpsg();
+  s.basemapId = activeBasemapId();
+  s.formatId = m_formatCombo ? m_formatCombo->currentData().toString() : QStringLiteral("cog");
+  s.exportName = m_nameEdit ? m_nameEdit->text().trimmed() : QStringLiteral("export");
+  return s;
+}
+
+void MapPreparationWidget::setExportFolderFromProject()
+{
+  if (m_mptPath.isEmpty())
+  {
+    return;
+  }
+  QString err;
+  ProjectFile::ensureExportDir(m_mptPath, &err);
+  m_folderEdit->setText(ProjectFile::exportDirFromMpt(m_mptPath));
+}
+
+void MapPreparationWidget::scheduleProjectSave()
+{
+  if (m_loadingProject || m_mptPath.isEmpty())
+  {
+    return;
+  }
+  m_saveDebounce.start();
+}
+
+void MapPreparationWidget::saveProjectNow()
+{
+  if (m_mptPath.isEmpty() || m_loadingProject)
+  {
+    return;
+  }
+  QString err;
+  if (!ProjectFile::save(m_mptPath, captureProjectState(), &err))
+  {
+    m_statusLabel->setText(tr("Project save failed: %1").arg(err));
+    return;
+  }
+}
+
+void MapPreparationWidget::onMapViewChanged()
+{
+  scheduleProjectSave();
+  updateDetailGsdLabel();
+}
+
+void MapPreparationWidget::updateWindowTitle()
+{
+  if (m_mptPath.isEmpty())
+  {
+    setWindowTitle(tr("Map Preparation Tool"));
+    return;
+  }
+  setWindowTitle(tr("Map Preparation Tool — %1").arg(m_projectName));
+}
+
+void MapPreparationWidget::closeEvent(QCloseEvent *event)
+{
+  saveProjectNow();
+  QWidget::closeEvent(event);
 }
 
 QString MapPreparationWidget::sanitizeName(const QString &raw)

@@ -113,6 +113,7 @@ void MapWidget::fitLonLatRect(const QRectF &lonLatRect, int marginPx)
   {
     emit projectionChanged();
   }
+  emit viewChanged();
   requestVisibleTiles();
   update();
 }
@@ -233,6 +234,7 @@ void MapWidget::setZoom(int zoom)
   if (m_projectionMode == ProjectionMode::UtmFocus)
     emit projectionChanged();
   emit zoomChanged(m_zoom);
+  emit viewChanged();
   requestVisibleTiles();
   update();
 }
@@ -272,7 +274,10 @@ void MapWidget::goToLonLat(double lonDeg, double latDeg, int zoom)
   m_inflight.clear();
   updateFocusUtmFromView();
   if (m_projectionMode == ProjectionMode::UtmFocus)
+  {
     emit projectionChanged();
+  }
+  emit viewChanged();
   requestVisibleTiles();
   update();
 }
@@ -391,6 +396,90 @@ void MapWidget::drawProjectionBadge(QPainter &p) const
   p.drawRoundedRect(box, 3, 3);
   p.setPen(m_projectionMode == ProjectionMode::UtmFocus ? QColor(255, 220, 100) : QColor(200, 220, 255));
   p.drawText(box.adjusted(pad, 0, -pad, 0), Qt::AlignVCenter | Qt::AlignLeft, text);
+}
+
+void MapWidget::drawScaleBar(QPainter &p) const
+{
+  // Approximate ground meters/pixel at view center (Web Mercator).
+  const double mpp = TileMath::webMercatorMetersPerPixel(m_centerLonLat.y(), m_zoom);
+  if (!(mpp > 0.0) || width() < 80)
+  {
+    return;
+  }
+
+  // Target bar ~100 px; pick a nice round ground distance.
+  const double targetPx = 100.0;
+  const double rawM = mpp * targetPx;
+  static const double nice[] = {
+    1, 2, 5, 10, 20, 50, 100, 200, 500,
+    1000, 2000, 5000, 10000, 20000, 50000,
+    100000, 200000, 500000, 1000000, 2000000, 5000000
+  };
+  double bestM = nice[0];
+  for (double candidate : nice)
+  {
+    bestM = candidate;
+    if (candidate >= rawM)
+    {
+      break;
+    }
+  }
+  const int barPx = qMax(24, qRound(bestM / mpp));
+
+  QString distLabel;
+  if (bestM >= 1000.0)
+  {
+    const double km = bestM / 1000.0;
+    distLabel = (km >= 10.0)
+                  ? QStringLiteral("%1 km").arg(QString::number(km, 'f', 0))
+                  : QStringLiteral("%1 km").arg(QString::number(km, 'f', 1));
+  }
+  else
+  {
+    distLabel = QStringLiteral("%1 m").arg(QString::number(bestM, 'f', 0));
+  }
+
+  // Representative fraction from screen DPI (meters on ground / meters on map).
+  const double dpi = qMax(72.0, static_cast<double>(logicalDpiX()));
+  const double metersOnMapPerPx = 0.0254 / dpi;
+  const double rf = mpp / metersOnMapPerPx;
+  QString rfLabel;
+  if (rf >= 1.0e6)
+  {
+    rfLabel = QStringLiteral("1:%1M").arg(QString::number(rf / 1.0e6, 'f', 1));
+  }
+  else if (rf >= 1000.0)
+  {
+    rfLabel = QStringLiteral("1:%1").arg(qRound(rf / 10.0) * 10);
+  }
+  else
+  {
+    rfLabel = QStringLiteral("1:%1").arg(qMax(1, qRound(rf)));
+  }
+
+  const QString line = QStringLiteral("%1  ·  %2").arg(distLabel, rfLabel);
+  QFont font = p.font();
+  font.setPointSize(8);
+  p.setFont(font);
+  const QFontMetrics fm(font);
+  const int pad = 6;
+  const int textW = fm.horizontalAdvance(line);
+  const int boxW = qMax(barPx, textW) + pad * 2;
+  const int boxH = fm.height() + pad * 2 + 10;
+  QRect box(width() - boxW - 12, height() - boxH - 28, boxW, boxH);
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0, 0, 0, 160));
+  p.drawRoundedRect(box, 3, 3);
+
+  const int barY = box.bottom() - pad - 4;
+  const int barX0 = box.left() + pad;
+  const int barX1 = barX0 + barPx;
+  p.setPen(QPen(QColor(255, 255, 255), 2));
+  p.drawLine(barX0, barY, barX1, barY);
+  p.drawLine(barX0, barY - 4, barX0, barY + 4);
+  p.drawLine(barX1, barY - 4, barX1, barY + 4);
+  p.setPen(QColor(230, 230, 230));
+  p.drawText(box.left() + pad, box.top() + pad + fm.ascent(), line);
 }
 
 QRect MapWidget::selectionScreenRect() const
@@ -1014,6 +1103,7 @@ void MapWidget::paintEvent(QPaintEvent *)
   drawSelection(p);
   drawProjectionBadge(p);
   drawUtmZoneEdgeLabel(p);
+  drawScaleBar(p);
   drawMouseHud(p);
 
   p.setPen(QColor(220, 220, 220));
@@ -1067,6 +1157,7 @@ void MapWidget::wheelEvent(QWheelEvent *event)
   if (m_projectionMode == ProjectionMode::UtmFocus)
     emit projectionChanged();
   emit zoomChanged(m_zoom);
+  emit viewChanged();
   requestVisibleTiles();
   update();
   event->accept();
@@ -1363,8 +1454,13 @@ void MapWidget::mouseReleaseEvent(QMouseEvent *event)
     return;
   }
 
+  const bool wasPan = (m_dragMode == DragMode::Pan);
   m_dragMode = DragMode::None;
   m_activeHandle = Handle::None;
+  if (wasPan)
+  {
+    emit viewChanged();
+  }
   if (m_spaceDown)
   {
     setCursor(Qt::OpenHandCursor);

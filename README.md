@@ -59,14 +59,29 @@ Smoke / tooling:
 # files under %TEMP%\MapPreparationToolSmoke\
 ```
 
+## Projects (`.mpt`)
+
+On GUI startup you **create** or **open** a project:
+
+```
+<Parent>/<ProjectName>/
+  <ProjectName>.mpt     # JSON project file
+  export/               # default download destination
+```
+
+The `.mpt` stores at least the **last map viewport** (`view.centerLon` / `centerLat` / `zoom`), plus selection, detail zoom, download CRS, basemap, format, and export name. The viewport is saved on pan/zoom (debounced) and on exit. Downloads write to `<project>/export/` (Export folder field is tied to that path).
+
+CLI smoke/tooling flags skip the project dialog.
+
 ## Usage
 
-1. **Basemap list** (left, **global** — outside tabs): check / reorder / right-click info + **opacity slider+%**. Top checked = download source.  
-2. **Tabs** (map only): Web Mercator · **UTM** (true on-the-fly warp of checked basemap(s)).  
-3. **Draw:** 1st **double-click** start → move (**no button hold**) → 2nd **double-click** finish. **Ctrl**=square, **Esc** cancels.  
-4. **Pan:** **LMB-drag** on empty map, or Space+left / MMB / RMB. Handles/body resize/move after commit. Tab 2: LMB pan + wheel zoom in UTM meters.  
-5. **Format** defaults to **COG**. Selection **Coords (JSON)** Copy / Apply (GeoJSON Polygon `[lon,lat]`; Apply also accepts loose pairs).  
-6. Download CRS / Detail Level (shows ≈ m/px) / Name → Download.
+1. Startup: **Create new project** or **Open existing…** (`.mpt`).  
+2. **Basemap list** (left): check / reorder / right-click info + **opacity**. Top checked = download source.  
+3. **Tabs:** Web Mercator (scale bar + RF) · **UTM**.  
+4. **Draw:** 1st **double-click** start → move → 2nd **double-click** finish. **Ctrl**=square, **Esc** cancels.  
+5. **Pan:** **LMB-drag** empty map, or Space+left / MMB / RMB.  
+6. **Format** defaults to **COG**. **Coords (JSON)** Copy / Apply.  
+7. Download CRS / Detail Level (≈ m/px) / Name → Download into `export/`.
 
 ### Draw vs pan (UX)
 
