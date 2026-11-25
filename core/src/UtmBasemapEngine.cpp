@@ -150,7 +150,12 @@ void UtmBasemapEngine::fetchTiles()
     for (int y = m_tileY0; y <= m_tileY1; ++y)
     {
       const QString key = tileKey(m_slippyZoom, x, y);
-      const QUrl url(Basemap::tileUrl(m_req.basemapId, m_slippyZoom, x, y));
+      const QString urlStr = Basemap::tileUrl(m_req.basemapId, m_slippyZoom, x, y);
+      if (urlStr.isEmpty() || !Basemap::canFetchTiles(m_req.basemapId))
+      {
+        continue;
+      }
+      const QUrl url(urlStr);
       QNetworkRequest netReq(url);
       netReq.setHeader(QNetworkRequest::UserAgentHeader, Basemap::userAgent());
       netReq.setAttribute(QNetworkRequest::User, key);
@@ -167,7 +172,9 @@ void UtmBasemapEngine::fetchTiles()
           {
             if (gen == m_activeGeneration)
             {
-              m_tiles.insert(key, img.convertToFormat(QImage::Format_RGB888));
+              const QImage prepared = Basemap::prepareTileImage(m_req.basemapId, img)
+                                        .convertToFormat(QImage::Format_RGB888);
+              m_tiles.insert(key, prepared);
             }
           }
           else if (gen == m_activeGeneration)

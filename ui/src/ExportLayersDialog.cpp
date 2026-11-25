@@ -4,8 +4,11 @@
 #include <MapPreparationCore/TileMath.h>
 
 #include <QAbstractItemView>
+#include <QBrush>
+#include <QColor>
 #include <QComboBox>
 #include <QDir>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QHBoxLayout>
@@ -29,10 +32,15 @@ enum Col
   ColLayer,
   ColMapType,
   ColDetail,
+  ColPixelSize,
   ColFormat,
   ColFilename,
+  ColProgress,
+  ColFileSize,
   ColCount
 };
+
+// valueOrBusy: -1 = busy/indeterminate, 0..100 = percent, -2 = reset/idle
 } // namespace
 
 ExportLayersDialog::ExportLayersDialog(const Params &params, QWidget *parent)
@@ -42,7 +50,7 @@ ExportLayersDialog::ExportLayersDialog(const Params &params, QWidget *parent)
 {
   setWindowTitle(tr("Export layers"));
   setModal(true);
-  resize(920, 520);
+  resize(1080, 560);
 
   auto *root = new QVBoxLayout(this);
 
@@ -73,7 +81,8 @@ ExportLayersDialog::ExportLayersDialog(const Params &params, QWidget *parent)
   root->addLayout(form);
 
   root->addWidget(new QLabel(
-    tr("Checked visible basemaps (list order). Same selection rectangle for every layer."),
+    tr("Checked visible basemaps (list order). Same selection rectangle for every layer. "
+       "≈ pixel size uses Web Mercator GSD at selection center."),
     this));
 
   m_table = new QTableWidget(this);
@@ -83,14 +92,22 @@ ExportLayersDialog::ExportLayersDialog(const Params &params, QWidget *parent)
     tr("Layer"),
     tr("MapType"),
     tr("Detail Level"),
+    tr("≈ m/px"),
     tr("Format"),
     tr("Filename preview"),
+    tr("Progress"),
+    tr("Size"),
   });
-  m_table->horizontalHeader()->setStretchLastSection(true);
+  m_table->horizontalHeader()->setStretchLastSection(false);
   m_table->horizontalHeader()->setSectionResizeMode(ColLayer, QHeaderView::ResizeToContents);
   m_table->horizontalHeader()->setSectionResizeMode(ColMapType, QHeaderView::ResizeToContents);
   m_table->horizontalHeader()->setSectionResizeMode(ColDetail, QHeaderView::ResizeToContents);
+  m_table->horizontalHeader()->setSectionResizeMode(ColPixelSize, QHeaderView::ResizeToContents);
   m_table->horizontalHeader()->setSectionResizeMode(ColFormat, QHeaderView::ResizeToContents);
+  m_table->horizontalHeader()->setSectionResizeMode(ColFilename, QHeaderView::Stretch);
+  m_table->horizontalHeader()->setSectionResizeMode(ColProgress, QHeaderView::Fixed);
+  m_table->horizontalHeader()->setSectionResizeMode(ColFileSize, QHeaderView::ResizeToContents);
+  m_table->setColumnWidth(ColProgress, 110);
   m_table->verticalHeader()->setVisible(false);
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -124,6 +141,7 @@ ExportLayersDialog::ExportLayersDialog(const Params &params, QWidget *parent)
 
   populateTable();
   refreshFilenamePreviews();
+  refreshPixelSizeColumn();
 
   connect(m_nameEdit, &QLineEdit::textChanged, this, &ExportLayersDialog::refreshFilenamePreviews);
   connect(m_epsgCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -179,17 +197,29 @@ void ExportLayersDialog::populateTable()
     {
       continue;
     }
+    const bool fetchable = Basemap::canFetchTiles(layer.basemapId);
     const int row = m_table->rowCount();
     m_table->insertRow(row);
 
     auto *checkItem = new QTableWidgetItem();
-    checkItem->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-    checkItem->setCheckState(Qt::Checked);
+    checkItem->setFlags(fetchable
+                          ? (Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable)
+                          : (Qt::ItemIsUserCheckable | Qt::ItemIsSelectable));
+    checkItem->setCheckState(fetchable ? Qt::Checked : Qt::Unchecked);
     checkItem->setData(Qt::UserRole, layer.basemapId);
+    if (!fetchable)
+    {
+      checkItem->setToolTip(tr("No free XYZ tiles wired for this layer yet."));
+    }
     m_table->setItem(row, ColCheck, checkItem);
 
     auto *nameItem = new QTableWidgetItem(layer.displayName);
     nameItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    if (!fetchable)
+    {
+      nameItem->setForeground(QBrush(QColor(QStringLiteral("#888"))));
+      nameItem->setToolTip(Basemap::resolutionHints(layer.basemapId));
+    }
     m_table->setItem(row, ColLayer, nameItem);
 
     auto *mapTypeItem = new QTableWidgetItem(Basemap::mapTypeTag(layer.basemapId));
@@ -199,8 +229,17 @@ void ExportLayersDialog::populateTable()
     auto *detailCombo = new QComboBox(m_table);
     fillDetailCombo(detailCombo, layer.basemapId, m_params.defaultDetailZoom);
     connect(detailCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &ExportLayersDialog::refreshFilenamePreviews);
+            this, [this]()
+            {
+              refreshFilenamePreviews();
+              refreshPixelSizeColumn();
+            });
     m_table->setCellWidget(row, ColDetail, detailCombo);
+
+    auto *pxItem = new QTableWidgetItem(QStringLiteral("—"));
+    pxItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    pxItem->setToolTip(tr("Approximate Web Mercator ground sample distance at selection center."));
+    m_table->setItem(row, ColPixelSize, pxItem);
 
     auto *formatCombo = new QComboBox(m_table);
     formatCombo->addItem(tr("GeoTIFF"), QStringLiteral("geotiff"));
@@ -213,6 +252,18 @@ void ExportLayersDialog::populateTable()
     auto *fileItem = new QTableWidgetItem(QStringLiteral("—"));
     fileItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     m_table->setItem(row, ColFilename, fileItem);
+
+    auto *bar = new QProgressBar(m_table);
+    bar->setRange(0, 100);
+    bar->setValue(0);
+    bar->setTextVisible(true);
+    bar->setFormat(QStringLiteral("%p%"));
+    bar->setMinimumWidth(90);
+    m_table->setCellWidget(row, ColProgress, bar);
+
+    auto *sizeItem = new QTableWidgetItem(QStringLiteral("—"));
+    sizeItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+    m_table->setItem(row, ColFileSize, sizeItem);
   }
 
   if (m_table->rowCount() == 0)
@@ -220,6 +271,101 @@ void ExportLayersDialog::populateTable()
     m_startBtn->setEnabled(false);
     m_statusLabel->setText(tr("No supported visible basemap layers to export."));
   }
+}
+
+double ExportLayersDialog::selectionCenterLat() const
+{
+  if (TileMath::isValidLonLatRect(m_params.selectionLonLat))
+  {
+    return 0.5 * (m_params.selectionLonLat.top() + m_params.selectionLonLat.bottom());
+  }
+  return 0.0;
+}
+
+QString ExportLayersDialog::pixelSizeText(int detailZoom) const
+{
+  const double mpp = TileMath::webMercatorMetersPerPixel(selectionCenterLat(), detailZoom);
+  if (mpp >= 100.0)
+  {
+    return tr("%1 m/px").arg(QString::number(mpp, 'f', 0));
+  }
+  if (mpp >= 10.0)
+  {
+    return tr("%1 m/px").arg(QString::number(mpp, 'f', 1));
+  }
+  if (mpp >= 1.0)
+  {
+    return tr("%1 m/px").arg(QString::number(mpp, 'f', 2));
+  }
+  return tr("%1 m/px").arg(QString::number(mpp, 'f', 3));
+}
+
+void ExportLayersDialog::refreshPixelSizeColumn()
+{
+  for (int row = 0; row < m_table->rowCount(); ++row)
+  {
+    QTableWidgetItem *pxItem = m_table->item(row, ColPixelSize);
+    if (!pxItem)
+    {
+      continue;
+    }
+    pxItem->setText(pixelSizeText(detailZoomAtRow(row)));
+  }
+}
+
+QProgressBar *ExportLayersDialog::progressBarAtRow(int row) const
+{
+  return qobject_cast<QProgressBar *>(m_table->cellWidget(row, ColProgress));
+}
+
+void ExportLayersDialog::setRowProgress(int row, int valueOrBusy)
+{
+  QProgressBar *bar = progressBarAtRow(row);
+  if (!bar)
+  {
+    return;
+  }
+  if (valueOrBusy < 0)
+  {
+    // Busy / indeterminate while downloading & stitching.
+    bar->setRange(0, 0);
+    bar->setFormat(tr("…"));
+    return;
+  }
+  bar->setRange(0, 100);
+  bar->setValue(qBound(0, valueOrBusy, 100));
+  bar->setFormat(QStringLiteral("%p%"));
+}
+
+void ExportLayersDialog::setRowFileSize(int row, const QString &text)
+{
+  QTableWidgetItem *item = m_table->item(row, ColFileSize);
+  if (item)
+  {
+    item->setText(text);
+  }
+}
+
+QString ExportLayersDialog::formatFileSize(qint64 bytes) const
+{
+  if (bytes < 0)
+  {
+    return QStringLiteral("—");
+  }
+  const double b = static_cast<double>(bytes);
+  if (b < 1024.0)
+  {
+    return tr("%1 B").arg(bytes);
+  }
+  if (b < 1024.0 * 1024.0)
+  {
+    return tr("%1 kB").arg(QString::number(b / 1024.0, 'f', (b < 10.0 * 1024.0) ? 1 : 0));
+  }
+  if (b < 1024.0 * 1024.0 * 1024.0)
+  {
+    return tr("%1 MB").arg(QString::number(b / (1024.0 * 1024.0), 'f', (b < 10.0 * 1024.0 * 1024.0) ? 2 : 1));
+  }
+  return tr("%1 GB").arg(QString::number(b / (1024.0 * 1024.0 * 1024.0), 'f', 2));
 }
 
 QString ExportLayersDialog::sanitizeName(const QString &raw) const
@@ -324,10 +470,28 @@ void ExportLayersDialog::setExportUiBusy(bool busy)
   m_startBtn->setEnabled(!busy && m_table->rowCount() > 0);
   m_nameEdit->setEnabled(!busy);
   m_epsgCombo->setEnabled(!busy);
-  m_table->setEnabled(!busy);
   m_progress->setVisible(busy);
   m_cancelBtn->setEnabled(!busy);
   m_cancelBtn->setText(busy ? tr("Please wait…") : tr("Cancel"));
+
+  for (int row = 0; row < m_table->rowCount(); ++row)
+  {
+    if (auto *detail = qobject_cast<QComboBox *>(m_table->cellWidget(row, ColDetail)))
+    {
+      detail->setEnabled(!busy);
+    }
+    if (auto *fmt = qobject_cast<QComboBox *>(m_table->cellWidget(row, ColFormat)))
+    {
+      fmt->setEnabled(!busy);
+    }
+    QTableWidgetItem *check = m_table->item(row, ColCheck);
+    if (check && Basemap::canFetchTiles(check->data(Qt::UserRole).toString()))
+    {
+      check->setFlags(busy
+                        ? (Qt::ItemIsUserCheckable | Qt::ItemIsSelectable)
+                        : (Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable));
+    }
+  }
 }
 
 void ExportLayersDialog::onStartClicked()
@@ -351,10 +515,14 @@ void ExportLayersDialog::onStartClicked()
 
   m_batchStamp = QDateTime::currentDateTime();
   refreshFilenamePreviews();
+  refreshPixelSizeColumn();
 
   m_queue.clear();
   for (int row = 0; row < m_table->rowCount(); ++row)
   {
+    setRowProgress(row, 0);
+    setRowFileSize(row, QStringLiteral("—"));
+
     QTableWidgetItem *check = m_table->item(row, ColCheck);
     if (!check || check->checkState() != Qt::Checked)
     {
@@ -362,12 +530,17 @@ void ExportLayersDialog::onStartClicked()
     }
     Job job;
     job.basemapId = check->data(Qt::UserRole).toString();
+    if (!Basemap::canFetchTiles(job.basemapId))
+    {
+      continue;
+    }
     job.detailZoom = detailZoomAtRow(row);
     job.format = formatAtRow(row);
     QTableWidgetItem *fileItem = m_table->item(row, ColFilename);
     const QString fileName = fileItem ? fileItem->text() : QString();
     job.outputPath = QDir(m_params.exportFolder).filePath(fileName);
     job.label = Basemap::displayName(job.basemapId);
+    job.tableRow = row;
     m_queue.push_back(job);
   }
 
@@ -394,6 +567,7 @@ void ExportLayersDialog::startNextJob()
     return;
   }
   const Job &job = m_queue.at(m_queueIndex);
+  setRowProgress(job.tableRow, -1);
   m_statusLabel->setText(tr("Exporting %1 / %2: %3")
                            .arg(m_queueIndex + 1)
                            .arg(m_queue.size())
@@ -408,9 +582,23 @@ void ExportLayersDialog::startNextJob()
 
 void ExportLayersDialog::onExportProgress(const QString &message)
 {
-  if (!m_running)
+  if (!m_running || m_queueIndex < 0 || m_queueIndex >= m_queue.size())
   {
     return;
+  }
+  const int row = m_queue.at(m_queueIndex).tableRow;
+  setRowProgress(row, -1);
+  // Soft stage hints from exporter messages.
+  if (message.contains(QStringLiteral("Stitching"), Qt::CaseInsensitive)
+      || message.contains(QStringLiteral("writing"), Qt::CaseInsensitive))
+  {
+    QProgressBar *bar = progressBarAtRow(row);
+    if (bar)
+    {
+      bar->setRange(0, 100);
+      bar->setValue(85);
+      bar->setFormat(tr("Writing…"));
+    }
   }
   m_statusLabel->setText(tr("[%1/%2] %3")
                            .arg(m_queueIndex + 1)
@@ -420,12 +608,17 @@ void ExportLayersDialog::onExportProgress(const QString &message)
 
 void ExportLayersDialog::onExportFinished(const QString &path)
 {
-  if (!m_running)
+  if (!m_running || m_queueIndex < 0 || m_queueIndex >= m_queue.size())
   {
     return;
   }
+  const int row = m_queue.at(m_queueIndex).tableRow;
+  setRowProgress(row, 100);
+  const QFileInfo fi(path);
+  setRowFileSize(row, fi.exists() ? formatFileSize(fi.size()) : QStringLiteral("—"));
   ++m_okCount;
-  m_errorLog->appendPlainText(tr("OK: %1").arg(path));
+  m_errorLog->appendPlainText(tr("OK: %1 (%2)")
+                                .arg(path, fi.exists() ? formatFileSize(fi.size()) : QStringLiteral("?")));
   ++m_queueIndex;
   QTimer::singleShot(0, this, [this]()
   {
@@ -439,12 +632,25 @@ void ExportLayersDialog::onExportFailed(const QString &error)
   {
     return;
   }
-  ++m_failCount;
   QString layer = QStringLiteral("?");
+  int row = -1;
   if (m_queueIndex >= 0 && m_queueIndex < m_queue.size())
   {
     layer = m_queue.at(m_queueIndex).label;
+    row = m_queue.at(m_queueIndex).tableRow;
   }
+  if (row >= 0)
+  {
+    QProgressBar *bar = progressBarAtRow(row);
+    if (bar)
+    {
+      bar->setRange(0, 100);
+      bar->setValue(0);
+      bar->setFormat(tr("Failed"));
+    }
+    setRowFileSize(row, QStringLiteral("—"));
+  }
+  ++m_failCount;
   m_errorLog->appendPlainText(tr("FAIL (%1): %2").arg(layer, error));
   ++m_queueIndex;
   QTimer::singleShot(0, this, [this]()

@@ -56,6 +56,8 @@ Smoke / tooling:
 .\build\MapPreparationTool.exe --smoke-export --basemap=esri --crs=3857
 .\build\MapPreparationTool.exe --smoke-export --crs=32633
 .\build\MapPreparationTool.exe --smoke-export-cog
+.\build\MapPreparationTool.exe --smoke-export --basemap=srtm
+.\build\MapPreparationTool.exe --smoke-project-selection
 # files under %TEMP%\MapPreparationToolSmoke\
 ```
 
@@ -118,11 +120,29 @@ Besides WGS84 corners, the panel shows **width / height / diagonal (m)** via hav
 
 | Id | Status |
 |----|--------|
-| OpenStreetMap | Working — zooms **0–19** |
-| Esri World Imagery | Working — zooms **0–19** |
+| OpenStreetMap (`osm`) | Working — zooms **0–19** |
+| **SRTM** (`srtm`) | Working — **AWS Terrain Tiles** (Terrarium RGB), free, no API key. Zooms **0–15**. Display/export as grayscale elevation viz (not float32 DEM). Default **checked**. |
+| Esri World Imagery (`esri`) | Working — zooms **0–19** |
 | Google Satellite | **Unofficial** — zooms **0–20** (may break / ToS) |
 | Google Terrain | **Unofficial** — zooms **0–15** |
+| **Copernicus DEM** (`copernicus`) | **Stub** — listed (default **unchecked**); no free XYZ wired. CDSE APIs need registration; AWS `copernicus-dem-30m` / `-90m` are 1° COGs, not slippy. Export MapType tag reserved: `copernicus`. |
 | Official Google Maps API | Not wired |
+
+### Elevation sources (detail)
+
+**SRTM / AWS Terrain Tiles**
+
+- XYZ: `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` (256 px PNG)
+- Encoding: Terrarium — `elevation_m = R*256 + G + B/256 − 32768`
+- License / attribution: AWS Open Data Registry [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen-era blend; sources include **SRTM**, GMTED2010, NED, ETOPO1)
+- This app converts Terrarium RGB → per-tile grayscale for map + GeoTIFF/COG export (`MapType` = `srtm`)
+
+**Copernicus DEM**
+
+- Official: [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu/) — GLO-30/GLO-90 free for general public **with account** for many access paths; cite © DLR / Airbus under COPERNICUS by EU & ESA
+- Anonymous COGs: AWS Open Data `s3://copernicus-dem-30m` and `s3://copernicus-dem-90m` (not XYZ; would need mosaic/reproject pipeline)
+- Related open hillshade XYZ (not wired): [Mapterhorn](https://mapterhorn.com/data-access/) Terrarium WebP 512 px (Copernicus GLO-30 baseline) — skipped for now (tile size / WebP)
+- Layer exists in the basemap list + `.mpt` persistence so projects can keep the intent; tiles/export stay disabled until a 256-px path is added
 
 **Zoom Level** and **Detail Level** both list that range; view zoom and export mosaic zoom are independent.
 

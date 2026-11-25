@@ -312,8 +312,16 @@ void MapPreparationWidget::populateBasemapList()
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable
                    | Qt::ItemIsDragEnabled);
     item->setCheckState(layer.visible ? Qt::Checked : Qt::Unchecked);
-    item->setToolTip(tr("Opacity %1% — right-click for info / transparency")
-                       .arg(qRound(layer.opacity * 100.0)));
+    if (!Basemap::canFetchTiles(layer.id))
+    {
+      item->setToolTip(tr("%1\n\nStub layer — no free XYZ tiles yet. Right-click for details.")
+                         .arg(Basemap::displayName(layer.id)));
+    }
+    else
+    {
+      item->setToolTip(tr("Opacity %1% — right-click for info / transparency")
+                         .arg(qRound(layer.opacity * 100.0)));
+    }
   }
   m_updatingBasemapList = false;
   updateDownloadSourceLabel();
@@ -1086,12 +1094,7 @@ void MapPreparationWidget::applyProjectState(const ProjectState &state)
       layers[0].visible = true;
     }
     // Append any known basemaps missing from the saved list (new app versions).
-    const QStringList known = {
-      QStringLiteral("osm"),
-      QStringLiteral("esri"),
-      QStringLiteral("google_sat"),
-      QStringLiteral("google_terrain"),
-    };
+    const QStringList known = Basemap::allIds();
     for (const QString &id : known)
     {
       bool found = false;

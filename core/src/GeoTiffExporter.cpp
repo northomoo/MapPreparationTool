@@ -159,9 +159,17 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
     emit failed(tr("Output path is empty."));
     return;
   }
-  if (!Basemap::isSupported(m_basemapId))
+  if (!Basemap::canFetchTiles(m_basemapId))
   {
-    emit failed(tr("Basemap \"%1\" is not supported for download.").arg(m_basemapId));
+    if (m_basemapId == QStringLiteral("copernicus"))
+    {
+      emit failed(tr("Copernicus DEM has no free XYZ tile endpoint wired yet "
+                     "(CDSE registration / AWS COGs). Use SRTM or another basemap."));
+    }
+    else
+    {
+      emit failed(tr("Basemap \"%1\" is not available for download.").arg(m_basemapId));
+    }
     return;
   }
 
@@ -291,7 +299,12 @@ void GeoTiffExporter::startTileDownloads()
     for (int y = m_tileY0; y <= m_tileY1; ++y)
     {
       const QString key = QStringLiteral("%1/%2/%3").arg(m_zoom).arg(x).arg(y);
-      const QUrl url(Basemap::tileUrl(m_basemapId, m_zoom, x, y));
+      const QString urlStr = Basemap::tileUrl(m_basemapId, m_zoom, x, y);
+      if (urlStr.isEmpty())
+      {
+        continue;
+      }
+      const QUrl url(urlStr);
       QNetworkRequest req(url);
       req.setHeader(QNetworkRequest::UserAgentHeader, Basemap::userAgent());
       req.setAttribute(QNetworkRequest::User, key);
@@ -304,9 +317,15 @@ void GeoTiffExporter::startTileDownloads()
         {
           QImage img;
           if (img.loadFromData(reply->readAll()))
-            m_tiles.insert(key, img.convertToFormat(QImage::Format_RGB888));
+          {
+            const QImage prepared = Basemap::prepareTileImage(m_basemapId, img)
+                                      .convertToFormat(QImage::Format_RGB888);
+            m_tiles.insert(key, prepared);
+          }
           else
+          {
             ++m_failedTiles;
+          }
         }
         else
         {

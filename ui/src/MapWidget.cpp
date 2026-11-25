@@ -24,11 +24,14 @@ MapWidget::MapWidget(QWidget *parent)
   setMinimumSize(400, 300);
   setCursor(Qt::CrossCursor);
   // Top of list = topmost drawn / download source.
+  // SRTM checked by default (elevation under OSM); Copernicus stub present, unchecked.
   m_layers = {
     {QStringLiteral("osm"), true, 1.0},
+    {QStringLiteral("srtm"), true, 0.55},
     {QStringLiteral("esri"), false, 1.0},
     {QStringLiteral("google_sat"), false, 1.0},
     {QStringLiteral("google_terrain"), false, 1.0},
+    {QStringLiteral("copernicus"), false, 1.0},
   };
   updateFocusUtmFromView();
 }
@@ -120,7 +123,14 @@ void MapWidget::fitLonLatRect(const QRectF &lonLatRect, int marginPx)
 
 QString MapWidget::basemapId() const
 {
-  // Topmost checked layer drives download / zoom limits / attribution.
+  // Topmost checked *fetchable* layer drives download / zoom limits / attribution.
+  for (const BasemapLayer &layer : m_layers)
+  {
+    if (layer.visible && Basemap::canFetchTiles(layer.id))
+    {
+      return layer.id;
+    }
+  }
   for (const BasemapLayer &layer : m_layers)
   {
     if (layer.visible && Basemap::isSupported(layer.id))
@@ -963,7 +973,7 @@ QString MapWidget::tileKey(const QString &basemapId, int z, int x, int y)
 
 void MapWidget::fetchTile(const QString &basemapId, int z, int x, int y)
 {
-  if (!Basemap::isSupported(basemapId))
+  if (!Basemap::canFetchTiles(basemapId))
   {
     return;
   }
@@ -974,24 +984,33 @@ void MapWidget::fetchTile(const QString &basemapId, int z, int x, int y)
     return;
   }
 
+  const QString urlStr = Basemap::tileUrl(basemapId, z, x, y);
+  if (urlStr.isEmpty())
+  {
+    return;
+  }
+
   m_inflight.insert(key);
-  const QUrl url(Basemap::tileUrl(basemapId, z, x, y));
+  const QUrl url(urlStr);
   QNetworkRequest req(url);
   req.setHeader(QNetworkRequest::UserAgentHeader, Basemap::userAgent());
   req.setRawHeader("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
   req.setAttribute(QNetworkRequest::User, key);
+  req.setAttribute(static_cast<QNetworkRequest::Attribute>(QNetworkRequest::User + 1), basemapId);
 
   QNetworkReply *reply = m_nam.get(req);
   connect(reply, &QNetworkReply::finished, this, [this, reply]()
   {
     const QString key = reply->request().attribute(QNetworkRequest::User).toString();
+    const QString basemapId =
+      reply->request().attribute(static_cast<QNetworkRequest::Attribute>(QNetworkRequest::User + 1)).toString();
     m_inflight.remove(key);
     if (reply->error() == QNetworkReply::NoError)
     {
       QImage img;
       if (img.loadFromData(reply->readAll()))
       {
-        m_tiles.insert(key, img);
+        m_tiles.insert(key, Basemap::prepareTileImage(basemapId, img));
         update();
       }
     }
@@ -1018,7 +1037,7 @@ void MapWidget::requestVisibleTiles()
   bool any = false;
   for (const BasemapLayer &layer : m_layers)
   {
-    if (!layer.visible || !Basemap::isSupported(layer.id))
+    if (!layer.visible || !Basemap::canFetchTiles(layer.id))
     {
       continue;
     }

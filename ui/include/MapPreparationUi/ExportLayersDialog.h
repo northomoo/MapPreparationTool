@@ -9,7 +9,6 @@
 #include <QString>
 #include <QVector>
 
-class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -37,7 +36,6 @@ public:
     int defaultDetailZoom = 15;
     GeoTiffExporter::Format defaultFormat = GeoTiffExporter::Format::Cog;
     int defaultEpsg = 3857;
-    // label + epsg code pairs for Projection combo (e.g. Mercator + UTM)
     QVector<QPair<QString, int>> epsgOptions;
     QVector<LayerRow> layers; // currently visible basemaps, list order
   };
@@ -48,6 +46,7 @@ private slots:
   void onStartClicked();
   void onCancelClicked();
   void refreshFilenamePreviews();
+  void refreshPixelSizeColumn();
   void onExportProgress(const QString &message);
   void onExportFinished(const QString &path);
   void onExportFailed(const QString &error);
@@ -60,6 +59,7 @@ private:
     GeoTiffExporter::Format format = GeoTiffExporter::Format::Cog;
     QString outputPath;
     QString label;
+    int tableRow = -1;
   };
 
   void populateTable();
@@ -67,6 +67,11 @@ private:
   void setExportUiBusy(bool busy);
   void startNextJob();
   void finishBatch();
+  void setRowProgress(int row, int valueOrBusy);
+  void setRowFileSize(int row, const QString &text);
+  QString formatFileSize(qint64 bytes) const;
+  QString pixelSizeText(int detailZoom) const;
+  double selectionCenterLat() const;
   QString sanitizeName(const QString &raw) const;
   static QString formatTag(GeoTiffExporter::Format format);
   QString makeFilename(const QString &rawName,
@@ -78,6 +83,7 @@ private:
   int currentEpsg() const;
   GeoTiffExporter::Format formatAtRow(int row) const;
   int detailZoomAtRow(int row) const;
+  QProgressBar *progressBarAtRow(int row) const;
 
   Params m_params;
   QLabel *m_folderLabel = nullptr;
