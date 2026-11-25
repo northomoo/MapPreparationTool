@@ -95,7 +95,7 @@ inline QString resolutionHints(const QString &id)
     return QStringLiteral(
       "Slippy zooms ~0–19 (imagery most useful z12–19).\n"
       "Tile size 256 px.\n"
-      "Recommended export longest side: 1024 / 2048 / 4096 px.\n"
+      "Export size = native mosaic at Detail Level zoom (no pixel max cap).\n"
       "For detailed rooftops/roads prefer z16–19 source tiles (small bbox).");
   }
   if (id == QStringLiteral("google_sat"))
@@ -103,7 +103,7 @@ inline QString resolutionHints(const QString &id)
     return QStringLiteral(
       "UNOFFICIAL — no API key; rate limits / blocks possible.\n"
       "Typical zooms 0–20; imagery detail often z14–20.\n"
-      "Tile size 256 px. Export 1024 / 2048 / 4096 px.\n"
+      "Tile size 256 px. Export = mosaic at Detail Level (no max-px cap).\n"
       "Keep exports light; do not bulk-scrape.");
   }
   if (id == QStringLiteral("google_terrain"))
@@ -111,13 +111,13 @@ inline QString resolutionHints(const QString &id)
     return QStringLiteral(
       "UNOFFICIAL topographic/terrain style (lyrs=p).\n"
       "Useful overview zooms z6–14; less detail than satellite at high z.\n"
-      "Tile size 256 px. Export 1024 / 2048 / 4096 px.\n"
+      "Tile size 256 px. Export = mosaic at Detail Level (no max-px cap).\n"
       "May break without notice; prefer licensed sources for production.");
   }
   return QStringLiteral(
     "Slippy zooms 0–19 (OSM cartography).\n"
     "Tile size 256 px.\n"
-    "Recommended export longest side: 1024 / 2048 / 4096 px.\n"
+    "Export size = native mosaic at Detail Level zoom (no pixel max cap).\n"
     "Street-level detail typically z15–18; keep bbox modest (≤256 tiles).");
 }
 

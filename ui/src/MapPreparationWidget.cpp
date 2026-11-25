@@ -73,13 +73,9 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
        "UTM uses the selection’s primary zone (326xx/327xx).\n"
        "Pixels stay Mercator tile-native; UTM is axis-aligned tagging (no warp)."));
   m_detailLevelCombo->setToolTip(
-    tr("Detail Level: basemap tile zoom used for the export mosaic.\n"
+    tr("Detail Level: basemap tile zoom for the export mosaic.\n"
        "Independent of Zoom Level (map view).\n"
-       "Auto = pick tile zoom from Max size (legacy)."));
-  m_resolutionCombo->setToolTip(
-    tr("Max size (px): longest-side output cap after stitching.\n"
-       "With an explicit DetailLevel, only downscales if mosaic is larger.\n"
-       "With Auto DetailLevel, also drives which tile zoom is chosen."));
+       "Output size = native mosaic at this zoom (no pixel max cap)."));
   if (m_detailGsdLabel)
   {
     m_detailGsdLabel->setToolTip(
@@ -130,15 +126,6 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
           this, &MapPreparationWidget::onZoomComboChanged);
   connect(m_detailLevelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
           this, &MapPreparationWidget::onDetailLevelChanged);
-  connect(m_resolutionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-          this, [this](int)
-  {
-    updateDetailGsdLabel();
-    if (!m_filenameTouched)
-    {
-      refreshExportFilename();
-    }
-  });
   connect(m_exportCrsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
           this, &MapPreparationWidget::onExportCrsChanged);
   connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -203,7 +190,6 @@ void MapPreparationWidget::wireUiPointers()
   m_exportCrsCombo = ui->exportCrsCombo;
   m_detailLevelCombo = ui->detailLevelCombo;
   m_detailGsdLabel = ui->detailGsdLabel;
-  m_resolutionCombo = ui->resolutionCombo;
   m_folderEdit = ui->folderEdit;
   m_browseBtn = ui->browseBtn;
   m_nameEdit = ui->nameEdit;
@@ -221,11 +207,6 @@ void MapPreparationWidget::populateStaticCombos()
                              static_cast<int>(MapWidget::ProjectionMode::WebMercator));
   m_projectionCombo->addItem(tr("UTM focus (grid; tiles stay Mercator)"),
                              static_cast<int>(MapWidget::ProjectionMode::UtmFocus));
-
-  m_resolutionCombo->addItem(tr("1024 px max longest side"), 1024);
-  m_resolutionCombo->addItem(tr("2048 px max longest side"), 2048);
-  m_resolutionCombo->addItem(tr("4096 px max longest side"), 4096);
-  m_resolutionCombo->setCurrentIndex(1);
 
   m_formatCombo->addItem(tr("GeoTIFF (.tif)"), QStringLiteral("geotiff"));
   m_formatCombo->addItem(tr("Cloud Optimized GeoTIFF (COG)"), QStringLiteral("cog"));
@@ -630,9 +611,7 @@ void MapPreparationWidget::rebuildDetailLevelCombo()
   m_updatingDetailCombo = true;
   const bool hadItems = m_detailLevelCombo->count() > 0;
   const int prev = hadItems ? selectedDetailZoom() : m_preferredDetailZoom;
-  const bool keepAuto = hadItems && prev < 0;
   m_detailLevelCombo->clear();
-  m_detailLevelCombo->addItem(tr("Auto (from Max size)"), -1);
   const QString id = activeBasemapId();
   const int zMin = Basemap::minZoom(id);
   const int zMax = Basemap::maxZoom(id);
@@ -640,53 +619,37 @@ void MapPreparationWidget::rebuildDetailLevelCombo()
   {
     QString tip;
     if (z <= 4)
+    {
       tip = tr("world");
+    }
     else if (z <= 8)
+    {
       tip = tr("region");
+    }
     else if (z <= 12)
+    {
       tip = tr("city");
+    }
     else if (z <= 16)
+    {
       tip = tr("streets");
+    }
     else
+    {
       tip = tr("detail");
+    }
     m_detailLevelCombo->addItem(tr("z%1 — %2").arg(z).arg(tip), z);
   }
-  int idx = 0;
-  if (keepAuto)
+  const int want = qBound(zMin, (prev >= 0 ? prev : m_preferredDetailZoom), zMax);
+  m_preferredDetailZoom = want;
+  int idx = m_detailLevelCombo->findData(want);
+  if (idx < 0)
   {
     idx = 0;
-  }
-  else
-  {
-    const int want = qBound(zMin, (prev >= 0 ? prev : m_preferredDetailZoom), zMax);
-    m_preferredDetailZoom = want;
-    idx = m_detailLevelCombo->findData(want);
-    if (idx < 0)
-      idx = 0;
   }
   m_detailLevelCombo->setCurrentIndex(idx);
   m_updatingDetailCombo = false;
   updateDetailGsdLabel();
-}
-
-int MapPreparationWidget::resolvedDetailZoom() const
-{
-  const int selected = selectedDetailZoom();
-  if (selected >= 0)
-  {
-    return selected;
-  }
-  const QString id = activeBasemapId();
-  const int zMin = Basemap::minZoom(id);
-  const int zMax = Basemap::maxZoom(id);
-  if (m_map && m_map->hasValidSelection())
-  {
-    return TileMath::zoomForResolution(m_map->selectionLonLat(),
-                                       selectedLongestSide(),
-                                       zMin,
-                                       zMax);
-  }
-  return qBound(zMin, m_preferredDetailZoom, zMax);
 }
 
 void MapPreparationWidget::updateDetailGsdLabel()
@@ -705,8 +668,7 @@ void MapPreparationWidget::updateDetailGsdLabel()
     where = tr("selection center");
   }
 
-  const int z = resolvedDetailZoom();
-  const int explicitZ = selectedDetailZoom();
+  const int z = selectedDetailZoom();
   const double mpp = TileMath::webMercatorMetersPerPixel(lat, z);
   QString mppText;
   if (mpp >= 100.0)
@@ -726,20 +688,7 @@ void MapPreparationWidget::updateDetailGsdLabel()
     mppText = tr("%1 m/px").arg(QString::number(mpp, 'f', 3));
   }
 
-  if (explicitZ < 0)
-  {
-    m_detailGsdLabel->setText(tr("%1 at z%2 (Auto)\n@ %3")
-                                .arg(mppText)
-                                .arg(z)
-                                .arg(where));
-  }
-  else
-  {
-    m_detailGsdLabel->setText(tr("%1 at z%2\n@ %3")
-                                .arg(mppText)
-                                .arg(z)
-                                .arg(where));
-  }
+  m_detailGsdLabel->setText(tr("%1 at z%2\n@ %3").arg(mppText).arg(z).arg(where));
 }
 
 void MapPreparationWidget::onDetailLevelChanged(int index)
@@ -758,15 +707,8 @@ void MapPreparationWidget::onDetailLevelChanged(int index)
     refreshExportFilename();
   }
   updateDetailGsdLabel();
-  if (z < 0)
-  {
-    m_statusLabel->setText(tr("Detail Level: Auto — tile zoom from Max size (px)."));
-  }
-  else
-  {
-    m_statusLabel->setText(tr("Detail Level: z%1 (export mosaic). Max size remains a pixel cap.")
-                             .arg(z));
-  }
+  m_statusLabel->setText(
+    tr("Detail Level: z%1 — export mosaic at native tile size (no pixel max cap).").arg(z));
 }
 
 void MapPreparationWidget::onMapZoomChanged(int zoom)
@@ -990,26 +932,7 @@ QString MapPreparationWidget::makeExportFilename(const QString &rawName,
   const QString mapType = Basemap::mapTypeTag(activeBasemapId());
   const int epsg = selectedExportEpsg();
 
-  // LEVEL = Detail Level zoom; Auto → resolved numeric zoom when selection known, else "auto".
-  QString level;
-  const int detail = selectedDetailZoom();
-  if (detail >= 0)
-  {
-    level = QString::number(detail);
-  }
-  else if (m_map && m_map->hasValidSelection())
-  {
-    const QString basemapId = activeBasemapId();
-    const int z = TileMath::zoomForResolution(m_map->selectionLonLat(),
-                          selectedLongestSide(),
-                          Basemap::minZoom(basemapId),
-                          Basemap::maxZoom(basemapId));
-    level = QString::number(z);
-  }
-  else
-  {
-    level = QStringLiteral("auto");
-  }
+  const QString level = QString::number(selectedDetailZoom());
 
   // YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType>_<PROJECTION>_<FORMAT>_<LEVEL>.tif
   // e.g. 2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif
@@ -1040,16 +963,14 @@ QString MapPreparationWidget::buildOutputPath() const
   return QDir(m_folderEdit->text().trimmed()).filePath(name);
 }
 
-int MapPreparationWidget::selectedLongestSide() const
-{
-  return m_resolutionCombo->currentData().toInt();
-}
-
 int MapPreparationWidget::selectedDetailZoom() const
 {
   if (!m_detailLevelCombo || m_detailLevelCombo->count() == 0)
-    return -1;
-  return m_detailLevelCombo->currentData().toInt();
+  {
+    return m_preferredDetailZoom;
+  }
+  const int z = m_detailLevelCombo->currentData().toInt();
+  return z >= 0 ? z : m_preferredDetailZoom;
 }
 
 int MapPreparationWidget::selectedExportEpsg() const
@@ -1105,7 +1026,6 @@ void MapPreparationWidget::downloadSelection()
   m_progress->setVisible(true);
   m_statusLabel->setText(tr("Starting export…"));
   m_exporter->exportRectangle(m_map->selectionLonLat(),
-                selectedLongestSide(),
                 out,
                 basemap,
                 selectedFormat(),

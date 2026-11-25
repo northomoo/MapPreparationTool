@@ -87,14 +87,13 @@ Smoke / tooling:
 - **Coordinates:** `53.20456671444715, 8.93752993583253` (lat, lon; spaces OK)  
 - **Address:** OpenStreetMap **Nominatim** (`nominatim.openstreetmap.org`) with identifying User-Agent and ~1 req/s rate limit. Clear dialog if nothing found.
 
-## Zoom Level vs Detail Level vs Max size / Download CRS
+## Zoom Level vs Detail Level / Download CRS
 
 | Control | Role |
 |---------|------|
 | **Zoom Level** | Map *view* zoom only |
 | **Download CRS** | GeoTIFF tags / geotransform. Default **Web Mercator EPSG:3857**. Optional **UTM** of selection (EPSG 326xx/327xx). Mosaic stays Mercator tile-native; UTM is axis-aligned tagging (no warp). |
-| **Detail Level** | Tile zoom for the export mosaic (basemap min–max). Default ~z15. **Auto** = derive zoom from Max size (legacy). Panel shows ≈ **m/px** (Web Mercator GSD at selection/map center). |
-| **Max size (px)** | Longest-side output **cap** (1024 / 2048 / 4096). |
+| **Detail Level** | Tile zoom for the export mosaic (basemap min–max). Default ~z15. Output size = **native mosaic** at that zoom (no pixel max cap). Panel shows ≈ **m/px** (Web Mercator GSD at selection/map center). |
 
 ## Extent in meters
 
@@ -156,7 +155,7 @@ Checkbox **Show UTM zones** (default **on**) draws standard 6° zone meridians, 
 - MapType: `osm` · `topo` (Google Terrain) · `ortho` (Esri / Google Satellite)
 - Projection: `3857` or `32633` etc.
 - Format: `GeoTIFF` / `COG`
-- Level: Detail Level zoom (`15`, …); Auto uses resolved zoom when selection exists, else `auto`
+- Level: Detail Level zoom (`15`, …)
 
 Example: `2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif`
 

@@ -73,7 +73,6 @@ private:
   void rebuildZoomCombo();
   void rebuildDetailLevelCombo();
   void refreshExportFilename();
-  int resolvedDetailZoom() const; // explicit or Auto-from-Max-size
   bool tryParseLatLon(const QString &text, double *latOut, double *lonOut) const;
   void jumpToLatLon(double lat, double lon);
   void startNominatimSearch(const QString &query);
@@ -83,8 +82,7 @@ private:
                              const QDateTime &when,
                              GeoTiffExporter::Format format) const;
   QString buildOutputPath() const;
-  int selectedLongestSide() const;
-  int selectedDetailZoom() const; // -1 = Auto
+  int selectedDetailZoom() const;
   int selectedExportEpsg() const;
   GeoTiffExporter::Format selectedFormat() const;
   QString activeBasemapId() const;
@@ -104,7 +102,6 @@ private:
   QComboBox *m_exportCrsCombo = nullptr;
   QComboBox *m_detailLevelCombo = nullptr;
   QLabel *m_detailGsdLabel = nullptr;
-  QComboBox *m_resolutionCombo = nullptr;
   bool m_updatingZoomCombo = false;
   bool m_updatingDetailCombo = false;
   bool m_updatingExportCrs = false;

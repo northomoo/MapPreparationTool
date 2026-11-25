@@ -68,7 +68,6 @@ int runSmokeExport(QApplication &app,
  {
   // Berlin AOI → UTM 33N / EPSG:32633 when requested.
   exporter->exportRectangle(QRectF(QPointF(13.35, 52.54), QPointF(13.42, 52.50)),
-                1024,
                 outPath,
                 basemapId,
                 format,

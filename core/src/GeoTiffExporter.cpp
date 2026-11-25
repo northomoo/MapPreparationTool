@@ -134,7 +134,6 @@ GeoTiffExporter::GeoTiffExporter(QObject *parent)
 }
 
 void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
-                    int longestSidePx,
                     const QString &outputPath,
                     const QString &basemapId,
                     Format format,
@@ -142,7 +141,6 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
                     int outputEpsg)
 {
   m_rect = TileMath::normalizeLonLatRect(lonLatRect);
-  m_longestSide = longestSidePx;
   m_outputPath = outputPath;
   m_basemapId = basemapId;
   m_format = format;
@@ -150,7 +148,6 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
   m_tiles.clear();
   m_pending = 0;
   m_failedTiles = 0;
-  m_capOnly = false;
 
   if (!TileMath::isValidLonLatRect(m_rect))
   {
@@ -170,15 +167,7 @@ void GeoTiffExporter::exportRectangle(const QRectF &lonLatRect,
 
   const int zMin = Basemap::minZoom(m_basemapId);
   const int zMax = Basemap::maxZoom(m_basemapId);
-  if (detailZoom >= 0)
-  {
-    m_zoom = qBound(zMin, detailZoom, zMax);
-    m_capOnly = true; // DetailLevel drives source zoom; longestSide is a max-size cap
-  }
-  else
-  {
-    m_zoom = TileMath::zoomForResolution(m_rect, m_longestSide, zMin, zMax);
-  }
+  m_zoom = qBound(zMin, detailZoom >= 0 ? detailZoom : 15, zMax);
 
   const QPointF tl = TileMath::lonLatToWorld(m_rect.left(), m_rect.top(), m_zoom);
   const QPointF br = TileMath::lonLatToWorld(m_rect.right(), m_rect.bottom(), m_zoom);
@@ -396,19 +385,8 @@ bool GeoTiffExporter::stitchAndWrite()
     return false;
   }
 
-  const int longest = qMax(cropped.width(), cropped.height());
-  QImage out = cropped;
-  const bool needScale = m_capOnly ? (longest > m_longestSide)
-                   : (longest != m_longestSide && m_longestSide > 0);
-  if (needScale)
-  {
-    const double scale = static_cast<double>(m_longestSide) / static_cast<double>(longest);
-    out = cropped.scaled(qMax(1, qRound(cropped.width() * scale)),
-               qMax(1, qRound(cropped.height() * scale)),
-               Qt::IgnoreAspectRatio,
-               Qt::SmoothTransformation)
-           .convertToFormat(QImage::Format_RGB888);
-  }
+  // Native mosaic size at Detail Level — no longest-side downscale.
+  QImage out = cropped.convertToFormat(QImage::Format_RGB888);
 
   double west = 0, north = 0, pixelSizeX = 0, pixelSizeY = 0;
   if (!computeOutputGeoref(out.width(), out.height(), &west, &north, &pixelSizeX, &pixelSizeY))
@@ -416,6 +394,11 @@ bool GeoTiffExporter::stitchAndWrite()
     emit failed(tr("Could not compute georeference for EPSG:%1.").arg(m_outputEpsg));
     return false;
   }
+  emit progress(tr("Writing %1×%2 px at z%3 (EPSG:%4)…")
+                  .arg(out.width())
+                  .arg(out.height())
+                  .arg(m_zoom)
+                  .arg(m_outputEpsg));
   if (m_outputEpsg != 3857 && m_outputEpsg != 4326)
   {
     emit progress(tr("Tagging EPSG:%1 (axis-aligned UTM bbox; pixels remain Mercator tile-native — no warp).")

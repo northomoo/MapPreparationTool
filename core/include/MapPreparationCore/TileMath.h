@@ -83,34 +83,6 @@ inline double webMercatorMetersPerPixel(double latDeg, int zoom)
   return cosLat * 156543.03392804097 / static_cast<double>(1 << zoom);
 }
 
-// Choose slippy-map zoom so that the longer bbox edge maps to ~targetLongestPx pixels.
-inline int zoomForResolution(const QRectF &lonLatRect,
-               int targetLongestPx,
-               int zMin = 0,
-               int zMax = 19)
-{
-  const QRectF r = normalizeLonLatRect(lonLatRect);
-  if (!isValidLonLatRect(r) || targetLongestPx <= 0)
-    return qBound(zMin, 2, zMax);
-
-  int best = qBound(zMin, 2, zMax);
-  for (int z = zMin; z <= zMax; ++z)
-  {
-    const QPointF tl = lonLatToWorld(r.left(), r.top(), z);
-    const QPointF br = lonLatToWorld(r.right(), r.bottom(), z);
-    const double w = std::abs(br.x() - tl.x());
-    const double h = std::abs(br.y() - tl.y());
-    const double longest = qMax(w, h);
-    if (longest >= targetLongestPx)
-    {
-      best = z;
-      break;
-    }
-    best = z;
-  }
-  return best;
-}
-
 // WGS84 mean Earth radius for haversine (meters).
 inline constexpr double kEarthRadiusM = 6371008.8;
 
