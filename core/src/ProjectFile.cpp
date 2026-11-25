@@ -1,4 +1,5 @@
 #include <MapPreparationCore/ProjectFile.h>
+#include <MapPreparationCore/TileMath.h>
 
 #include <QDateTime>
 #include <QDir>
@@ -155,8 +156,14 @@ bool ProjectFile::load(const QString &mptPath, ProjectState *stateOut, QString *
     const double east = sel.value(QStringLiteral("east")).toDouble();
     const double north = sel.value(QStringLiteral("north")).toDouble();
     const double south = sel.value(QStringLiteral("south")).toDouble();
-    s.selectionLonLat = QRectF(QPointF(west, north), QPointF(east, south));
-    s.hasSelection = (east > west && north > south);
+    // Geographic convention: left=west, top=north, right=east, bottom=south.
+    const QRectF raw(QPointF(west, north), QPointF(east, south));
+    s.selectionLonLat = TileMath::normalizeLonLatRect(raw);
+    s.hasSelection = TileMath::isValidLonLatRect(s.selectionLonLat);
+    if (!s.hasSelection)
+    {
+      s.selectionLonLat = QRectF();
+    }
   }
 
   if (root.contains(QStringLiteral("layers")) && root.value(QStringLiteral("layers")).isArray())
@@ -232,12 +239,16 @@ bool ProjectFile::save(const QString &mptPath, const ProjectState &state, QStrin
 
   if (state.hasSelection)
   {
-    QJsonObject sel;
-    sel.insert(QStringLiteral("west"), state.selectionLonLat.left());
-    sel.insert(QStringLiteral("east"), state.selectionLonLat.right());
-    sel.insert(QStringLiteral("north"), state.selectionLonLat.top());
-    sel.insert(QStringLiteral("south"), state.selectionLonLat.bottom());
-    root.insert(QStringLiteral("selection"), sel);
+    const QRectF r = TileMath::normalizeLonLatRect(state.selectionLonLat);
+    if (TileMath::isValidLonLatRect(r))
+    {
+      QJsonObject sel;
+      sel.insert(QStringLiteral("west"), r.left());
+      sel.insert(QStringLiteral("east"), r.right());
+      sel.insert(QStringLiteral("north"), r.top());
+      sel.insert(QStringLiteral("south"), r.bottom());
+      root.insert(QStringLiteral("selection"), sel);
+    }
   }
 
   QFile f(mptPath);

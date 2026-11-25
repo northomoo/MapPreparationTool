@@ -64,6 +64,10 @@ int main(int argc, char *argv[])
   {
     return MapPreparationCore::runSmokeUtmGdalWarp();
   }
+  if (args.contains(QStringLiteral("--smoke-project-selection")))
+  {
+    return MapPreparationCore::runSmokeProjectSelection();
+  }
 
   if (args.contains(QStringLiteral("--smoke-export")))
  

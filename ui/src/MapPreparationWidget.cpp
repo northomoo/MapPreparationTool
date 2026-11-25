@@ -1031,13 +1031,23 @@ void MapPreparationWidget::applyProjectState(const ProjectState &state)
   if (m_map)
   {
     m_map->goToLonLat(state.centerLon, state.centerLat, state.zoom);
-    if (state.hasSelection)
+    if (state.hasSelection && TileMath::isValidLonLatRect(state.selectionLonLat))
     {
       m_map->setSelectionLonLat(state.selectionLonLat);
+      if (m_utmMap)
+      {
+        m_utmMap->setSelectionLonLat(state.selectionLonLat);
+      }
+      updateCoordinateLabels(state.selectionLonLat);
     }
     else
     {
       m_map->clearSelection();
+      if (m_utmMap)
+      {
+        m_utmMap->clearSelection();
+      }
+      updateCoordinateLabels(QRectF());
     }
 
     QVector<BasemapLayer> layers;
@@ -1147,7 +1157,12 @@ ProjectState MapPreparationWidget::captureProjectState() const
     if (m_map->hasValidSelection())
     {
       s.hasSelection = true;
-      s.selectionLonLat = m_map->selectionLonLat();
+      s.selectionLonLat = TileMath::normalizeLonLatRect(m_map->selectionLonLat());
+    }
+    else
+    {
+      s.hasSelection = false;
+      s.selectionLonLat = QRectF();
     }
     for (const BasemapLayer &layer : m_map->layers())
     {

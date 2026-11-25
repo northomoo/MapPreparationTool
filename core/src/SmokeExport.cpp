@@ -2,6 +2,8 @@
 
 #include <MapPreparationCore/Basemap.h>
 #include <MapPreparationCore/GdalTools.h>
+#include <MapPreparationCore/ProjectFile.h>
+#include <MapPreparationCore/TileMath.h>
 
 #include <QApplication>
 #include <QDir>
@@ -9,7 +11,9 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QIODevice>
+#include <QRectF>
 #include <QTimer>
+#include <cmath>
 #include <cstdio>
 
 namespace MapPreparationCore
@@ -143,6 +147,87 @@ int runSmokeUtmGdalWarp()
                out.width(),
                out.height(),
                qPrintable(outPath));
+  return 0;
+}
+
+int runSmokeProjectSelection()
+{
+  const QString parent = QDir::temp().filePath(QStringLiteral("MapPreparationToolSmoke"));
+  QDir(parent).removeRecursively();
+  QDir().mkpath(parent);
+
+  ProjectState in;
+  in.name = QStringLiteral("SelSmoke");
+  in.centerLon = 8.94;
+  in.centerLat = 53.20;
+  in.zoom = 12;
+  in.hasSelection = true;
+  in.selectionLonLat = TileMath::normalizeLonLatRect(
+    QRectF(QPointF(8.80, 53.30), QPointF(9.10, 53.10)));
+  in.detailZoom = 15;
+  in.exportEpsg = 32632;
+  in.basemapId = QStringLiteral("osm");
+
+  QString mpt;
+  QString err;
+  if (!ProjectFile::createNew(parent, in.name, in, &mpt, &err))
+  {
+    std::fprintf(stderr, "[fail] createNew: %s\n", qPrintable(err));
+    return 1;
+  }
+  // Explicit save path (same as File → Save).
+  if (!ProjectFile::save(mpt, in, &err))
+  {
+    std::fprintf(stderr, "[fail] save: %s\n", qPrintable(err));
+    return 2;
+  }
+
+  ProjectState out;
+  if (!ProjectFile::load(mpt, &out, &err))
+  {
+    std::fprintf(stderr, "[fail] load: %s\n", qPrintable(err));
+    return 3;
+  }
+  if (!out.hasSelection || !TileMath::isValidLonLatRect(out.selectionLonLat))
+  {
+    std::fprintf(stderr, "[fail] selection missing after load\n");
+    return 4;
+  }
+
+  auto near = [](double a, double b)
+  {
+    return std::fabs(a - b) < 1e-9;
+  };
+  if (!near(out.selectionLonLat.left(), in.selectionLonLat.left())
+      || !near(out.selectionLonLat.right(), in.selectionLonLat.right())
+      || !near(out.selectionLonLat.top(), in.selectionLonLat.top())
+      || !near(out.selectionLonLat.bottom(), in.selectionLonLat.bottom()))
+  {
+    std::fprintf(stderr,
+                 "[fail] selection mismatch W=%g E=%g N=%g S=%g\n",
+                 out.selectionLonLat.left(),
+                 out.selectionLonLat.right(),
+                 out.selectionLonLat.top(),
+                 out.selectionLonLat.bottom());
+    return 5;
+  }
+
+  // Clear selection and ensure it is omitted on rewrite.
+  out.hasSelection = false;
+  out.selectionLonLat = QRectF();
+  if (!ProjectFile::save(mpt, out, &err))
+  {
+    std::fprintf(stderr, "[fail] save cleared: %s\n", qPrintable(err));
+    return 6;
+  }
+  ProjectState cleared;
+  if (!ProjectFile::load(mpt, &cleared, &err) || cleared.hasSelection)
+  {
+    std::fprintf(stderr, "[fail] cleared selection still present\n");
+    return 7;
+  }
+
+  std::fprintf(stderr, "[ok] project selection round-trip %s\n", qPrintable(mpt));
   return 0;
 }
 

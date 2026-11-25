@@ -19,4 +19,7 @@ int runSmokeExport(QApplication &app,
 // Synthetic Mercator mosaic → UTM via GdalTools (verifies gdalwarp subprocess).
 int runSmokeUtmGdalWarp();
 
+// Round-trip selection bbox through ProjectFile save/load.
+int runSmokeProjectSelection();
+
 } // namespace MapPreparationCore
