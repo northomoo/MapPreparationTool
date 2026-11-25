@@ -169,7 +169,7 @@
             <item row="5" column="0"><widget class="QLabel" name="formatCaption"><property name="text"><string>Format</string></property></widget></item>
             <item row="5" column="1"><widget class="QComboBox" name="formatCombo"/></item>
             <item row="6" column="0"><widget class="QLabel" name="filenameCaption"><property name="text"><string>Filename</string></property></widget></item>
-            <item row="6" column="1"><widget class="QLineEdit" name="filenameEdit"><property name="placeholderText"><string>YYYY-MM-DD-HH-MM-SS_&lt;NAME&gt;_&lt;MapType&gt;_&lt;EPSG&gt;_&lt;FORMAT&gt;_&lt;LEVEL&gt;.tif</string></property></widget></item>
+            <item row="6" column="1"><widget class="QLineEdit" name="filenameEdit"><property name="placeholderText"><string>YYYY-MM-DD-HH-MM-SS_&lt;NAME&gt;_&lt;MapType&gt;_&lt;SRC&gt;_&lt;EPSG&gt;_&lt;FORMAT&gt;_&lt;LEVEL&gt;.tif</string></property></widget></item>
            </layout>
           </widget>
          </item>

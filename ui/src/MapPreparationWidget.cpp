@@ -1379,15 +1379,16 @@ QString MapPreparationWidget::makeExportFilename(const QString &rawName,
 {
   const QString stamp = when.toString(QStringLiteral("yyyy-MM-dd-HH-mm-ss"));
   const QString name = sanitizeName(rawName);
-  const QString mapType = Basemap::mapTypeTag(activeBasemapId());
+  const QString basemapId = activeBasemapId();
+  const QString mapType = Basemap::mapTypeTag(basemapId);
+  const QString src = Basemap::sourceAbbr(basemapId);
   const int epsg = selectedExportEpsg();
-
   const QString level = QString::number(selectedDetailZoom());
 
-  // YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType>_<PROJECTION>_<FORMAT>_<LEVEL>.tif
-  // e.g. 2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif
-  return QStringLiteral("%1_%2_%3_%4_%5_%6.tif")
-    .arg(stamp, name, mapType)
+  // YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType>_<SRC_ABBR>_<PROJECTION>_<FORMAT>_<LEVEL>.tif
+  // e.g. 2026-11-17-22-30-00_MyArea_osm_OSM_3857_COG_15.tif
+  return QStringLiteral("%1_%2_%3_%4_%5_%6_%7.tif")
+    .arg(stamp, name, mapType, src)
     .arg(epsg)
     .arg(formatTag(format), level);
 }

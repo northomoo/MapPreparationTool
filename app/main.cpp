@@ -75,8 +75,8 @@ int main(int argc, char *argv[])
   QString basemap;
   int epsg = 3857;
   parseSmokeArgs(&basemap, &epsg);
-  const QString name = QStringLiteral("smoke_%1_%2_GeoTIFF_15.tif")
-               .arg(Basemap::mapTypeTag(basemap))
+  const QString name = QStringLiteral("smoke_%1_%2_%3_GeoTIFF_15.tif")
+               .arg(Basemap::mapTypeTag(basemap), Basemap::sourceAbbr(basemap))
                .arg(epsg);
   return MapPreparationCore::runSmokeExport(
     app, name, basemap, GeoTiffExporter::Format::GeoTiff, epsg);
@@ -87,8 +87,8 @@ int main(int argc, char *argv[])
   QString basemap;
   int epsg = 3857;
   parseSmokeArgs(&basemap, &epsg);
-  const QString name = QStringLiteral("smoke_%1_%2_COG_15.tif")
-               .arg(Basemap::mapTypeTag(basemap))
+  const QString name = QStringLiteral("smoke_%1_%2_%3_COG_15.tif")
+               .arg(Basemap::mapTypeTag(basemap), Basemap::sourceAbbr(basemap))
                .arg(epsg);
   return MapPreparationCore::runSmokeExport(
     app, name, basemap, GeoTiffExporter::Format::Cog, epsg);

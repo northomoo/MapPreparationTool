@@ -411,8 +411,9 @@ QString ExportLayersDialog::makeFilename(const QString &rawName,
   const QString stamp = when.toString(QStringLiteral("yyyy-MM-dd-HH-mm-ss"));
   const QString name = sanitizeName(rawName);
   const QString mapType = Basemap::mapTypeTag(basemapId);
-  return QStringLiteral("%1_%2_%3_%4_%5_%6.tif")
-    .arg(stamp, name, mapType)
+  const QString src = Basemap::sourceAbbr(basemapId);
+  return QStringLiteral("%1_%2_%3_%4_%5_%6_%7.tif")
+    .arg(stamp, name, mapType, src)
     .arg(epsg)
     .arg(formatTag(format), QString::number(detailZoom));
 }

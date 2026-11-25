@@ -87,7 +87,7 @@ inline QString displayName(const QString &id)
   return id;
 }
 
-// Short MapType tag for export filenames.
+// Short MapType tag for export filenames (kind of imagery / DEM).
 inline QString mapTypeTag(const QString &id)
 {
   if (id == QStringLiteral("osm"))
@@ -111,6 +111,36 @@ inline QString mapTypeTag(const QString &id)
     return QStringLiteral("ortho");
   }
   return QStringLiteral("map");
+}
+
+// Source abbreviation for export filenames (provider id).
+inline QString sourceAbbr(const QString &id)
+{
+  if (id == QStringLiteral("osm"))
+  {
+    return QStringLiteral("OSM");
+  }
+  if (id == QStringLiteral("google_terrain"))
+  {
+    return QStringLiteral("GTER");
+  }
+  if (id == QStringLiteral("google_sat"))
+  {
+    return QStringLiteral("GSAT");
+  }
+  if (id == QStringLiteral("esri"))
+  {
+    return QStringLiteral("ESRI");
+  }
+  if (id == QStringLiteral("srtm"))
+  {
+    return QStringLiteral("SRTM");
+  }
+  if (id == QStringLiteral("copernicus"))
+  {
+    return QStringLiteral("COP");
+  }
+  return QStringLiteral("SRC");
 }
 
 // Slippy-map tile URL (empty if not fetchable).

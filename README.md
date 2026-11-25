@@ -185,16 +185,17 @@ Checkbox **Show UTM zones** (default **on**) draws standard 6° zone meridians, 
 
 ## Filename pattern
 
-`YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType>_<PROJECTION>_<FORMAT>_<LEVEL>.tif`
+`YYYY-MM-DD-HH-MM-SS_<NAME>_<MapType>_<SRC_ABBR>_<PROJECTION>_<FORMAT>_<LEVEL>.tif`
 
-- MapType: `osm` · `topo` (Google Terrain) · `ortho` (Esri / Google Satellite)
+- MapType: `osm` · `topo` (Google Terrain) · `ortho` (Esri / Google Satellite) · `srtm` · `copernicus`
+- SRC_ABBR: `OSM` · `GTER` · `GSAT` · `ESRI` · `SRTM` · `COP`
 - Projection: `3857` or `32633` etc.
 - Format: `GeoTIFF` / `COG`
 - Level: Detail Level zoom (`15`, …)
 
-Example: `2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif`
+Example: `2026-11-17-22-30-00_MyArea_osm_OSM_3857_COG_15.tif`
 
-`<NAME>` is sanitized. Filename refreshes on Name / Format / basemap / Download CRS unless edited manually.
+`<NAME>` is sanitized. Filename refreshes on Name / Format / basemap / Download CRS unless edited manually (export dialog preview uses the same pattern).
 
 ## Coordinates HUD & UTM
 
