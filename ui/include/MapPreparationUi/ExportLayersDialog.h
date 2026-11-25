@@ -34,6 +34,7 @@ public:
     QString namePrefix;
     QRectF selectionLonLat;
     int defaultDetailZoom = 15;
+    // Fallback only; per-row format prefers Basemap::preferredFormatId (OSM→GeoTIFF).
     GeoTiffExporter::Format defaultFormat = GeoTiffExporter::Format::Cog;
     int defaultEpsg = 3857;
     QVector<QPair<QString, int>> epsgOptions;

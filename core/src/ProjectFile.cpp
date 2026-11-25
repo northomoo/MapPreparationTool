@@ -152,7 +152,7 @@ bool ProjectFile::load(const QString &mptPath, ProjectState *stateOut, QString *
   s.detailZoom = root.value(QStringLiteral("detailZoom")).toInt(15);
   s.exportEpsg = root.value(QStringLiteral("exportEpsg")).toInt(3857);
   s.basemapId = root.value(QStringLiteral("basemapId")).toString(QStringLiteral("osm"));
-  s.formatId = root.value(QStringLiteral("formatId")).toString(QStringLiteral("cog"));
+  s.formatId = root.value(QStringLiteral("formatId")).toString(QStringLiteral("geotiff"));
   s.exportName = root.value(QStringLiteral("exportName")).toString();
 
   if (root.contains(QStringLiteral("selection")) && root.value(QStringLiteral("selection")).isObject())

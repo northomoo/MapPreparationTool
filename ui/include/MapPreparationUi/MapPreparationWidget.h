@@ -92,6 +92,7 @@ private:
   void populateBasemapList();
   void applyBasemapListToMap();
   void updateDownloadSourceLabel();
+  void syncFormatComboToActiveBasemap();
   void updateCoordinateLabels(const QRectF &lonLatRect);
   void updateProjectionLabel();
   void updateExportCrsCombo(const QRectF &lonLatRect);

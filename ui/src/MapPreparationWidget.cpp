@@ -298,7 +298,9 @@ void MapPreparationWidget::populateStaticCombos()
       model->item(2)->setEnabled(false);
     }
   }
-  m_formatCombo->setCurrentIndex(1); // default: COG
+  // OSM → GeoTIFF; other active layers → COG.
+  const int fmtIdx = m_formatCombo->findData(Basemap::preferredFormatId(activeBasemapId()));
+  m_formatCombo->setCurrentIndex(fmtIdx >= 0 ? fmtIdx : 0);
 }
 
 void MapPreparationWidget::populateBasemapList()
@@ -360,6 +362,7 @@ void MapPreparationWidget::applyBasemapListToMap()
   updateDownloadSourceLabel();
   rebuildZoomCombo();
   rebuildDetailLevelCombo();
+  syncFormatComboToActiveBasemap();
   if (!m_filenameTouched)
   {
     refreshExportFilename();
@@ -373,6 +376,20 @@ void MapPreparationWidget::updateDownloadSourceLabel()
   m_downloadSourceLabel->setText(
     tr("%1 (topmost checked)\n%2")
       .arg(Basemap::displayName(id), Basemap::zoomRangeLabel(id)));
+}
+
+void MapPreparationWidget::syncFormatComboToActiveBasemap()
+{
+  if (!m_formatCombo || m_loadingProject)
+  {
+    return;
+  }
+  const QString want = Basemap::preferredFormatId(activeBasemapId());
+  const int idx = m_formatCombo->findData(want);
+  if (idx >= 0 && idx != m_formatCombo->currentIndex())
+  {
+    m_formatCombo->setCurrentIndex(idx);
+  }
 }
 
 void MapPreparationWidget::onBasemapItemChanged(QListWidgetItem *)

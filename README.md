@@ -82,7 +82,7 @@ CLI smoke/tooling flags skip the project dialog.
 3. **Tabs:** Web Mercator (scale bar + RF) · **UTM**.  
 4. **Draw:** 1st **double-click** start → move → 2nd **double-click** finish. **Ctrl**=square, **Esc** cancels.  
 5. **Pan:** **LMB-drag** empty map, or Space+left / MMB / RMB.  
-6. **Format** defaults to **COG**. **Coords (JSON)** Copy / Apply.  
+6. **Format:** **OpenStreetMap** defaults to plain **GeoTIFF**; other layers default to **COG**. **Coords (JSON)** Copy / Apply.  
 7. Download CRS / Detail Level (≈ m/px) / Name → Download into `export/`.
 
 ### Draw vs pan (UX)

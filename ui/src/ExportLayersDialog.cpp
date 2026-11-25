@@ -244,7 +244,10 @@ void ExportLayersDialog::populateTable()
     auto *formatCombo = new QComboBox(m_table);
     formatCombo->addItem(tr("GeoTIFF"), QStringLiteral("geotiff"));
     formatCombo->addItem(tr("COG"), QStringLiteral("cog"));
-    formatCombo->setCurrentIndex(m_params.defaultFormat == GeoTiffExporter::Format::Cog ? 1 : 0);
+    // OSM → GeoTIFF; other layers → COG (or dialog-wide default when matching).
+    const QString prefer = Basemap::preferredFormatId(layer.basemapId);
+    const int preferIdx = formatCombo->findData(prefer);
+    formatCombo->setCurrentIndex(preferIdx >= 0 ? preferIdx : 0);
     connect(formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &ExportLayersDialog::refreshFilenamePreviews);
     m_table->setCellWidget(row, ColFormat, formatCombo);

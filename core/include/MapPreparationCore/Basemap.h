@@ -113,6 +113,17 @@ inline QString mapTypeTag(const QString &id)
   return QStringLiteral("map");
 }
 
+// Default export format id for a basemap (`geotiff` | `cog`).
+// OpenStreetMap prefers plain GeoTIFF; other layers default to COG.
+inline QString preferredFormatId(const QString &id)
+{
+  if (id == QStringLiteral("osm"))
+  {
+    return QStringLiteral("geotiff");
+  }
+  return QStringLiteral("cog");
+}
+
 // Source abbreviation for export filenames (provider id).
 inline QString sourceAbbr(const QString &id)
 {
