@@ -240,7 +240,14 @@ bool ProjectFile::save(const QString &mptPath, const ProjectState &state, QStrin
   root.insert(QStringLiteral("exportEpsg"), state.exportEpsg);
   root.insert(QStringLiteral("basemapId"), state.basemapId);
   root.insert(QStringLiteral("formatId"), state.formatId);
-  root.insert(QStringLiteral("exportName"), state.exportName);
+  {
+    QString exportName = state.exportName.trimmed();
+    if (exportName.isEmpty() || exportName == QStringLiteral("export"))
+    {
+      exportName = state.name.trimmed().isEmpty() ? QStringLiteral("export") : state.name.trimmed();
+    }
+    root.insert(QStringLiteral("exportName"), exportName);
+  }
   root.insert(QStringLiteral("layers"), layersArr);
 
   if (state.hasSelection)
