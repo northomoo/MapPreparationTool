@@ -3,9 +3,18 @@
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QVector>
 
 namespace MapPreparationCore
 {
+
+// Basemap stack entry persisted in .mpt (order = list order, top = download source).
+struct ProjectBasemapLayer
+{
+  QString id;
+  bool visible = true;
+  double opacity = 1.0;
+};
 
 // *.mpt project document (JSON). Project directory = folder containing the .mpt file.
 // Expected layout:
@@ -21,15 +30,16 @@ struct ProjectState
   QRectF selectionLonLat; // west/north → east/south
   int detailZoom = 15;
   int exportEpsg = 3857;
-  QString basemapId = QStringLiteral("osm");
+  QString basemapId = QStringLiteral("osm"); // topmost checked (download source)
   QString formatId = QStringLiteral("cog"); // geotiff | cog
   QString exportName = QStringLiteral("export");
+  QVector<ProjectBasemapLayer> layers; // empty = use app defaults on load
 };
 
 class ProjectFile
 {
 public:
-  static constexpr int kFormatVersion = 1;
+  static constexpr int kFormatVersion = 2;
 
   // Create <parentDir>/<sanitizedName>/ with <name>.mpt and export/. Returns .mpt path.
   static bool createNew(const QString &parentDir,

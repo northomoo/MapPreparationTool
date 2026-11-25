@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -158,6 +159,36 @@ bool ProjectFile::load(const QString &mptPath, ProjectState *stateOut, QString *
     s.hasSelection = (east > west && north > south);
   }
 
+  if (root.contains(QStringLiteral("layers")) && root.value(QStringLiteral("layers")).isArray())
+  {
+    const QJsonArray arr = root.value(QStringLiteral("layers")).toArray();
+    for (const QJsonValue &v : arr)
+    {
+      if (!v.isObject())
+      {
+        continue;
+      }
+      const QJsonObject o = v.toObject();
+      ProjectBasemapLayer layer;
+      layer.id = o.value(QStringLiteral("id")).toString();
+      if (layer.id.isEmpty())
+      {
+        continue;
+      }
+      layer.visible = o.value(QStringLiteral("visible")).toBool(true);
+      layer.opacity = o.value(QStringLiteral("opacity")).toDouble(1.0);
+      if (layer.opacity < 0.0)
+      {
+        layer.opacity = 0.0;
+      }
+      if (layer.opacity > 1.0)
+      {
+        layer.opacity = 1.0;
+      }
+      s.layers.push_back(layer);
+    }
+  }
+
   if (!ensureExportDir(mptPath, errorOut))
   {
     return false;
@@ -176,6 +207,16 @@ bool ProjectFile::save(const QString &mptPath, const ProjectState &state, QStrin
   view.insert(QStringLiteral("centerLat"), state.centerLat);
   view.insert(QStringLiteral("zoom"), state.zoom);
 
+  QJsonArray layersArr;
+  for (const ProjectBasemapLayer &layer : state.layers)
+  {
+    QJsonObject o;
+    o.insert(QStringLiteral("id"), layer.id);
+    o.insert(QStringLiteral("visible"), layer.visible);
+    o.insert(QStringLiteral("opacity"), layer.opacity);
+    layersArr.append(o);
+  }
+
   QJsonObject root;
   root.insert(QStringLiteral("format"), QStringLiteral("MapPreparationTool.project"));
   root.insert(QStringLiteral("version"), kFormatVersion);
@@ -187,6 +228,7 @@ bool ProjectFile::save(const QString &mptPath, const ProjectState &state, QStrin
   root.insert(QStringLiteral("basemapId"), state.basemapId);
   root.insert(QStringLiteral("formatId"), state.formatId);
   root.insert(QStringLiteral("exportName"), state.exportName);
+  root.insert(QStringLiteral("layers"), layersArr);
 
   if (state.hasSelection)
   {

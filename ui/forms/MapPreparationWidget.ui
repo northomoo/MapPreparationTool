@@ -13,11 +13,45 @@
   <property name="windowTitle">
    <string>MapPreparationTool</string>
   </property>
-  <layout class="QHBoxLayout" name="rootLayout">
+  <layout class="QVBoxLayout" name="rootLayout">
    <property name="leftMargin"><number>4</number></property>
    <property name="topMargin"><number>4</number></property>
    <property name="rightMargin"><number>4</number></property>
    <property name="bottomMargin"><number>4</number></property>
+   <item>
+    <layout class="QHBoxLayout" name="projectBarLayout">
+     <item>
+      <widget class="QPushButton" name="saveProjectBtn">
+       <property name="text"><string>Save project</string></property>
+       <property name="toolTip"><string>Write the current .mpt now (viewport, basemaps, selection…)</string></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="openProjectBtn">
+       <property name="text"><string>Open…</string></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QToolButton" name="recentProjectsBtn">
+       <property name="text"><string>Recent</string></property>
+       <property name="popupMode"><enum>QToolButton::InstantPopup</enum></property>
+       <property name="toolButtonStyle"><enum>Qt::ToolButtonTextOnly</enum></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="projectPathLabel">
+       <property name="text"><string>—</string></property>
+       <property name="styleSheet"><string>color:#555;</string></property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="projectBarSpacer">
+       <property name="orientation"><enum>Qt::Horizontal</enum></property>
+       <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property>
+      </spacer>
+     </item>
+    </layout>
+   </item>
    <item>
     <widget class="QSplitter" name="mainSplitter">
      <property name="orientation"><enum>Qt::Horizontal</enum></property>

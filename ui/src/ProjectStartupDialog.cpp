@@ -1,13 +1,16 @@
 #include <MapPreparationUi/ProjectStartupDialog.h>
 
 #include <MapPreparationCore/ProjectFile.h>
+#include <MapPreparationUi/RecentProjects.h>
 
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStandardPaths>
@@ -18,13 +21,25 @@ ProjectStartupDialog::ProjectStartupDialog(QWidget *parent)
 {
   setWindowTitle(tr("Map Preparation Project"));
   setModal(true);
-  resize(520, 220);
+  resize(560, 420);
 
   auto *layout = new QVBoxLayout(this);
   layout->addWidget(new QLabel(
-    tr("Open an existing project (.mpt) or create a new one.\n"
+    tr("Open a recent project, browse for an existing .mpt, or create a new one.\n"
        "A new project creates a folder with the .mpt file and an export/ directory."),
     this));
+
+  layout->addWidget(new QLabel(tr("Recent projects"), this));
+  m_recentList = new QListWidget(this);
+  m_recentList->setMinimumHeight(140);
+  layout->addWidget(m_recentList);
+  refreshRecentList();
+
+  auto *recentBtnRow = new QHBoxLayout();
+  auto *openRecentBtn = new QPushButton(tr("Open selected recent"), this);
+  recentBtnRow->addWidget(openRecentBtn);
+  recentBtnRow->addStretch(1);
+  layout->addLayout(recentBtnRow);
 
   auto *form = new QFormLayout();
   m_nameEdit = new QLineEdit(QStringLiteral("MyMapProject"), this);
@@ -59,7 +74,43 @@ ProjectStartupDialog::ProjectStartupDialog(QWidget *parent)
 
   connect(createBtn, &QPushButton::clicked, this, &ProjectStartupDialog::onCreate);
   connect(openBtn, &QPushButton::clicked, this, &ProjectStartupDialog::onOpen);
+  connect(openRecentBtn, &QPushButton::clicked, this, &ProjectStartupDialog::onOpenRecent);
+  connect(m_recentList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *)
+  {
+    onOpenRecent();
+  });
   connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+  connect(m_recentList, &QListWidget::itemActivated, this, &ProjectStartupDialog::onRecentActivated);
+}
+
+void ProjectStartupDialog::refreshRecentList()
+{
+  RecentProjects::removeMissing();
+  m_recentList->clear();
+  const QStringList recent = RecentProjects::load();
+  for (const QString &path : recent)
+  {
+    auto *item = new QListWidgetItem(path, m_recentList);
+    item->setData(Qt::UserRole, path);
+    item->setToolTip(path);
+  }
+  if (m_recentList->count() == 0)
+  {
+    auto *empty = new QListWidgetItem(tr("(No recent projects yet)"), m_recentList);
+    empty->setFlags(Qt::NoItemFlags);
+  }
+  else
+  {
+    m_recentList->setCurrentRow(0);
+  }
+}
+
+void ProjectStartupDialog::acceptPath(const QString &path, Result kind)
+{
+  m_mptPath = path;
+  m_result = kind;
+  RecentProjects::add(path);
+  accept();
 }
 
 void ProjectStartupDialog::onCreate()
@@ -76,9 +127,7 @@ void ProjectStartupDialog::onCreate()
     QMessageBox::critical(this, tr("Create project"), err);
     return;
   }
-  m_mptPath = mpt;
-  m_result = Result::Created;
-  accept();
+  acceptPath(mpt, Result::Created);
 }
 
 void ProjectStartupDialog::onOpen()
@@ -92,7 +141,28 @@ void ProjectStartupDialog::onOpen()
   {
     return;
   }
-  m_mptPath = path;
-  m_result = Result::Opened;
-  accept();
+  acceptPath(path, Result::Opened);
+}
+
+void ProjectStartupDialog::onOpenRecent()
+{
+  QListWidgetItem *item = m_recentList->currentItem();
+  if (!item || !(item->flags() & Qt::ItemIsEnabled))
+  {
+    QMessageBox::information(this, tr("Recent projects"), tr("Select a recent project first."));
+    return;
+  }
+  const QString path = item->data(Qt::UserRole).toString();
+  if (path.isEmpty() || !QFileInfo::exists(path))
+  {
+    QMessageBox::warning(this, tr("Recent projects"), tr("That project file no longer exists."));
+    refreshRecentList();
+    return;
+  }
+  acceptPath(path, Result::Opened);
+}
+
+void ProjectStartupDialog::onRecentActivated()
+{
+  onOpenRecent();
 }

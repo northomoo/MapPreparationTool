@@ -7,6 +7,7 @@
 #include <MapPreparationCore/TileMath.h>
 #include <MapPreparationUi/MapWidget.h>
 #include <MapPreparationUi/ProjectStartupDialog.h>
+#include <MapPreparationUi/RecentProjects.h>
 #include <MapPreparationUi/UtmMapWidget.h>
 
 #include <QAbstractItemModel>
@@ -30,6 +31,8 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QToolButton>
+#include <QAction>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -159,6 +162,20 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   rebuildDetailLevelCombo();
   connect(m_browseBtn, &QPushButton::clicked, this, &MapPreparationWidget::browseFolder);
   connect(m_downloadBtn, &QPushButton::clicked, this, &MapPreparationWidget::downloadSelection);
+  if (m_saveProjectBtn)
+  {
+    connect(m_saveProjectBtn, &QPushButton::clicked, this, &MapPreparationWidget::onSaveProjectClicked);
+  }
+  if (m_openProjectBtn)
+  {
+    connect(m_openProjectBtn, &QPushButton::clicked, this, &MapPreparationWidget::onOpenProjectClicked);
+  }
+  if (m_recentProjectsBtn)
+  {
+    m_recentMenu = new QMenu(m_recentProjectsBtn);
+    m_recentProjectsBtn->setMenu(m_recentMenu);
+    connect(m_recentMenu, &QMenu::aboutToShow, this, &MapPreparationWidget::rebuildRecentMenu);
+  }
   connect(m_exporter, &GeoTiffExporter::progress, this, &MapPreparationWidget::onExportProgress);
   connect(m_exporter, &GeoTiffExporter::finished, this, &MapPreparationWidget::onExportFinished);
   connect(m_exporter, &GeoTiffExporter::failed, this, &MapPreparationWidget::onExportFailed);
@@ -212,6 +229,10 @@ void MapPreparationWidget::wireUiPointers()
   m_progress = ui->progress;
   m_statusLabel = ui->statusLabel;
   m_utmMap = ui->utmMapWidget;
+  m_saveProjectBtn = ui->saveProjectBtn;
+  m_openProjectBtn = ui->openProjectBtn;
+  m_recentProjectsBtn = ui->recentProjectsBtn;
+  m_projectPathLabel = ui->projectPathLabel;
 }
 
 void MapPreparationWidget::populateStaticCombos()
@@ -289,6 +310,7 @@ void MapPreparationWidget::applyBasemapListToMap()
   {
     refreshExportFilename();
   }
+  scheduleProjectSave();
 }
 
 void MapPreparationWidget::updateDownloadSourceLabel()
@@ -379,6 +401,7 @@ void MapPreparationWidget::onBasemapContextMenu(const QPoint &pos)
       m_map->setLayerOpacity(id, pct / 100.0);
       item->setToolTip(tr("Opacity %1% — right-click for info / opacity").arg(pct));
       m_statusLabel->setText(tr("%1 opacity set to %2%.").arg(Basemap::displayName(id)).arg(pct));
+      scheduleProjectSave();
     }
     else
     {
@@ -396,6 +419,7 @@ void MapPreparationWidget::onMapLayersChanged()
   updateDownloadSourceLabel();
   rebuildZoomCombo();
   rebuildDetailLevelCombo();
+  scheduleProjectSave();
 }
 
 QString MapPreparationWidget::activeBasemapId() const
@@ -944,9 +968,11 @@ bool MapPreparationWidget::loadProject(const QString &mptPath)
   }
   m_mptPath = mptPath;
   m_projectName = state.name;
+  RecentProjects::add(m_mptPath);
   applyProjectState(state);
   setExportFolderFromProject();
   updateWindowTitle();
+  rebuildRecentMenu();
   m_statusLabel->setText(tr("Project loaded: %1").arg(m_mptPath));
   return true;
 }
@@ -969,11 +995,30 @@ void MapPreparationWidget::applyProjectState(const ProjectState &state)
       m_map->clearSelection();
     }
 
-    // Prefer saved basemap as topmost checked.
-    QVector<BasemapLayer> layers = m_map->layers();
-    for (BasemapLayer &layer : layers)
+    QVector<BasemapLayer> layers;
+    if (!state.layers.isEmpty())
     {
-      layer.visible = (layer.id == state.basemapId);
+      for (const MapPreparationCore::ProjectBasemapLayer &pl : state.layers)
+      {
+        if (!Basemap::isSupported(pl.id))
+        {
+          continue;
+        }
+        BasemapLayer layer;
+        layer.id = pl.id;
+        layer.visible = pl.visible;
+        layer.opacity = pl.opacity;
+        layers.push_back(layer);
+      }
+    }
+    if (layers.isEmpty())
+    {
+      // Legacy .mpt without layers[] — keep defaults, check only basemapId.
+      layers = m_map->layers();
+      for (BasemapLayer &layer : layers)
+      {
+        layer.visible = (layer.id == state.basemapId);
+      }
     }
     bool any = false;
     for (const BasemapLayer &layer : layers)
@@ -984,7 +1029,34 @@ void MapPreparationWidget::applyProjectState(const ProjectState &state)
     {
       layers[0].visible = true;
     }
+    // Append any known basemaps missing from the saved list (new app versions).
+    const QStringList known = {
+      QStringLiteral("osm"),
+      QStringLiteral("esri"),
+      QStringLiteral("google_sat"),
+      QStringLiteral("google_terrain"),
+    };
+    for (const QString &id : known)
+    {
+      bool found = false;
+      for (const BasemapLayer &layer : layers)
+      {
+        if (layer.id == id)
+        {
+          found = true;
+          break;
+        }
+      }
+      if (!found)
+      {
+        layers.push_back({id, false, 1.0});
+      }
+    }
     m_map->setLayers(layers);
+    if (m_utmMap)
+    {
+      m_utmMap->setLayers(layers);
+    }
     populateBasemapList();
   }
 
@@ -1032,6 +1104,14 @@ ProjectState MapPreparationWidget::captureProjectState() const
       s.hasSelection = true;
       s.selectionLonLat = m_map->selectionLonLat();
     }
+    for (const BasemapLayer &layer : m_map->layers())
+    {
+      MapPreparationCore::ProjectBasemapLayer pl;
+      pl.id = layer.id;
+      pl.visible = layer.visible;
+      pl.opacity = layer.opacity;
+      s.layers.push_back(pl);
+    }
   }
   s.detailZoom = selectedDetailZoom();
   s.exportEpsg = selectedExportEpsg();
@@ -1073,6 +1153,70 @@ void MapPreparationWidget::saveProjectNow()
     m_statusLabel->setText(tr("Project save failed: %1").arg(err));
     return;
   }
+  RecentProjects::add(m_mptPath);
+}
+
+void MapPreparationWidget::onSaveProjectClicked()
+{
+  if (m_mptPath.isEmpty())
+  {
+    QMessageBox::warning(this, tr("Save project"), tr("No project is open."));
+    return;
+  }
+  m_saveDebounce.stop();
+  QString err;
+  if (!ProjectFile::save(m_mptPath, captureProjectState(), &err))
+  {
+    QMessageBox::critical(this, tr("Save project"), err);
+    return;
+  }
+  RecentProjects::add(m_mptPath);
+  rebuildRecentMenu();
+  m_statusLabel->setText(tr("Project saved: %1").arg(m_mptPath));
+}
+
+void MapPreparationWidget::onOpenProjectClicked()
+{
+  saveProjectNow();
+  const QString startDir = m_mptPath.isEmpty()
+                             ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                             : QFileInfo(m_mptPath).absolutePath();
+  const QString path = QFileDialog::getOpenFileName(
+    this,
+    tr("Open project"),
+    startDir,
+    tr("Map Preparation Project (*.mpt);;All files (*.*)"));
+  if (path.isEmpty())
+  {
+    return;
+  }
+  loadProject(path);
+}
+
+void MapPreparationWidget::rebuildRecentMenu()
+{
+  if (!m_recentMenu)
+  {
+    return;
+  }
+  m_recentMenu->clear();
+  RecentProjects::removeMissing();
+  const QStringList recent = RecentProjects::load();
+  if (recent.isEmpty())
+  {
+    QAction *empty = m_recentMenu->addAction(tr("(No recent projects)"));
+    empty->setEnabled(false);
+    return;
+  }
+  for (const QString &path : recent)
+  {
+    QAction *act = m_recentMenu->addAction(path);
+    connect(act, &QAction::triggered, this, [this, path]()
+    {
+      saveProjectNow();
+      loadProject(path);
+    });
+  }
 }
 
 void MapPreparationWidget::onMapViewChanged()
@@ -1086,9 +1230,17 @@ void MapPreparationWidget::updateWindowTitle()
   if (m_mptPath.isEmpty())
   {
     setWindowTitle(tr("Map Preparation Tool"));
+    if (m_projectPathLabel)
+    {
+      m_projectPathLabel->setText(QStringLiteral("—"));
+    }
     return;
   }
   setWindowTitle(tr("Map Preparation Tool — %1").arg(m_projectName));
+  if (m_projectPathLabel)
+  {
+    m_projectPathLabel->setText(m_mptPath);
+  }
 }
 
 void MapPreparationWidget::closeEvent(QCloseEvent *event)

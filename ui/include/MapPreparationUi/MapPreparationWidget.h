@@ -20,11 +20,13 @@ class QListWidget;
 class QListWidgetItem;
 class QPlainTextEdit;
 class QPushButton;
+class QToolButton;
 class QProgressBar;
 class QNetworkAccessManager;
 class QNetworkReply;
 class QPoint;
 class QCloseEvent;
+class QMenu;
 
 namespace Ui
 {
@@ -75,6 +77,9 @@ private slots:
   void onExportFinished(const QString &path);
   void onExportFailed(const QString &error);
   void saveProjectNow();
+  void onSaveProjectClicked();
+  void onOpenProjectClicked();
+  void rebuildRecentMenu();
 
 private:
   void wireUiPointers();
@@ -156,6 +161,11 @@ private:
   QLabel *m_statusLabel = nullptr;
   QProgressBar *m_progress = nullptr;
   QPushButton *m_downloadBtn = nullptr;
+  QPushButton *m_saveProjectBtn = nullptr;
+  QPushButton *m_openProjectBtn = nullptr;
+  QToolButton *m_recentProjectsBtn = nullptr;
+  QLabel *m_projectPathLabel = nullptr;
+  QMenu *m_recentMenu = nullptr;
 
   bool m_exporting = false;
   UtmMapWidget *m_utmMap = nullptr;
