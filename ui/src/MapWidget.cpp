@@ -762,6 +762,38 @@ void MapWidget::drawUtmOverlay(QPainter &p) const
   p.restore();
 }
 
+void MapWidget::drawUtmZoneEdgeLabel(QPainter &p) const
+{
+  // Prominent zone for selection center (else view center) — top edge of map.
+  const QString label = QStringLiteral("%1%2")
+                          .arg(m_focusUtmZone)
+                          .arg(m_focusUtmNorthern ? QLatin1Char('N') : QLatin1Char('S'));
+  QFont font = p.font();
+  font.setBold(true);
+  font.setPointSizeF(qMax(11.0, font.pointSizeF() + 2.0));
+  p.setFont(font);
+  const QFontMetrics fm(font);
+  const int padX = 10;
+  const int padY = 6;
+  const QSize textSize = fm.size(0, label);
+  QRect box(0, 0, textSize.width() + 2 * padX, textSize.height() + 2 * padY);
+  box.moveCenter(QPoint(width() / 2, 0));
+  box.moveTop(36); // below help strip / projection badge
+  if (box.right() > width() - 8)
+  {
+    box.moveRight(width() - 8);
+  }
+  if (box.left() < 8)
+  {
+    box.moveLeft(8);
+  }
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(0, 0, 0, 175));
+  p.drawRoundedRect(box, 4, 4);
+  p.setPen(QColor(255, 220, 80));
+  p.drawText(box, Qt::AlignCenter, label);
+}
+
 void MapWidget::drawUtmFocusGrid(QPainter &p) const
 {
   // Practical UTM view: denser easting/northing lines for the focus zone, still under Web Mercator tiles.
@@ -981,6 +1013,7 @@ void MapWidget::paintEvent(QPaintEvent *)
 
   drawSelection(p);
   drawProjectionBadge(p);
+  drawUtmZoneEdgeLabel(p);
   drawMouseHud(p);
 
   p.setPen(QColor(220, 220, 220));

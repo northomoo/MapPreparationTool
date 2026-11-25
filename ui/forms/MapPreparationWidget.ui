@@ -94,7 +94,7 @@
            <item row="1" column="1"><widget class="QComboBox" name="projectionCombo"/></item>
            <item row="2" column="0"><widget class="QLabel" name="activeCrsCaption"><property name="text"><string>Active CRS</string></property></widget></item>
            <item row="2" column="1"><widget class="QLabel" name="projectionLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string/></property></widget></item>
-           <item row="3" column="1"><widget class="QCheckBox" name="utmCheck"><property name="text"><string>Show UTM zones</string></property></widget></item>
+           <item row="3" column="1"><widget class="QCheckBox" name="utmCheck"><property name="text"><string>Show UTM zones</string></property><property name="checked"><bool>true</bool></property></widget></item>
            <item row="4" column="0"><widget class="QLabel" name="downloadSourceCaption"><property name="text"><string>Download source</string></property></widget></item>
            <item row="4" column="1"><widget class="QLabel" name="downloadSourceLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>—</string></property></widget></item>
           </layout>
@@ -126,13 +126,13 @@
            <item row="7" column="1"><widget class="QLabel" name="metersLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
            <item row="8" column="0"><widget class="QLabel" name="utmZoneCaption"><property name="text"><string>UTM zone</string></property></widget></item>
            <item row="8" column="1"><widget class="QLabel" name="utmZoneLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-           <item row="9" column="0"><widget class="QLabel" name="kmlCaption"><property name="text"><string>KML ring</string></property></widget></item>
+           <item row="9" column="0"><widget class="QLabel" name="kmlCaption"><property name="text"><string>Coords (JSON)</string></property></widget></item>
            <item row="9" column="1">
             <layout class="QVBoxLayout" name="kmlLayout">
              <item>
               <widget class="QPlainTextEdit" name="kmlEdit">
-               <property name="maximumHeight"><number>72</number></property>
-               <property name="placeholderText"><string>lon,lat lon,lat … (closed ring)</string></property>
+               <property name="maximumHeight"><number>96</number></property>
+               <property name="placeholderText"><string>GeoJSON Polygon [lon,lat] … or loose lon,lat pairs</string></property>
               </widget>
              </item>
              <item>
@@ -154,21 +154,23 @@
            <item row="0" column="1"><widget class="QComboBox" name="exportCrsCombo"/></item>
            <item row="1" column="0"><widget class="QLabel" name="detailCaption"><property name="text"><string>Detail Level</string></property></widget></item>
            <item row="1" column="1"><widget class="QComboBox" name="detailLevelCombo"/></item>
-           <item row="2" column="0"><widget class="QLabel" name="maxSizeCaption"><property name="text"><string>Max size (px)</string></property></widget></item>
-           <item row="2" column="1"><widget class="QComboBox" name="resolutionCombo"/></item>
-           <item row="3" column="0"><widget class="QLabel" name="folderCaption"><property name="text"><string>Target folder</string></property></widget></item>
-           <item row="3" column="1">
+           <item row="2" column="0"><widget class="QLabel" name="detailGsdCaption"><property name="text"><string>≈ pixel size</string></property></widget></item>
+           <item row="2" column="1"><widget class="QLabel" name="detailGsdLabel"><property name="text"><string>—</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+           <item row="3" column="0"><widget class="QLabel" name="maxSizeCaption"><property name="text"><string>Max size (px)</string></property></widget></item>
+           <item row="3" column="1"><widget class="QComboBox" name="resolutionCombo"/></item>
+           <item row="4" column="0"><widget class="QLabel" name="folderCaption"><property name="text"><string>Target folder</string></property></widget></item>
+           <item row="4" column="1">
             <layout class="QHBoxLayout" name="folderLayout">
              <item><widget class="QLineEdit" name="folderEdit"/></item>
              <item><widget class="QPushButton" name="browseBtn"><property name="text"><string>…</string></property><property name="maximumWidth"><number>32</number></property></widget></item>
             </layout>
            </item>
-           <item row="4" column="0"><widget class="QLabel" name="nameCaption"><property name="text"><string>Name</string></property></widget></item>
-           <item row="4" column="1"><widget class="QLineEdit" name="nameEdit"><property name="text"><string>export</string></property><property name="placeholderText"><string>e.g. Berlin-center</string></property></widget></item>
-           <item row="5" column="0"><widget class="QLabel" name="formatCaption"><property name="text"><string>Format</string></property></widget></item>
-           <item row="5" column="1"><widget class="QComboBox" name="formatCombo"/></item>
-           <item row="6" column="0"><widget class="QLabel" name="filenameCaption"><property name="text"><string>Filename</string></property></widget></item>
-           <item row="6" column="1"><widget class="QLineEdit" name="filenameEdit"><property name="placeholderText"><string>YYYY-MM-DD-HH-MM-SS_&lt;NAME&gt;_&lt;MapType&gt;_&lt;EPSG&gt;_&lt;FORMAT&gt;_&lt;LEVEL&gt;.tif</string></property></widget></item>
+           <item row="5" column="0"><widget class="QLabel" name="nameCaption"><property name="text"><string>Name</string></property></widget></item>
+           <item row="5" column="1"><widget class="QLineEdit" name="nameEdit"><property name="text"><string>export</string></property><property name="placeholderText"><string>e.g. Berlin-center</string></property></widget></item>
+           <item row="6" column="0"><widget class="QLabel" name="formatCaption"><property name="text"><string>Format</string></property></widget></item>
+           <item row="6" column="1"><widget class="QComboBox" name="formatCombo"/></item>
+           <item row="7" column="0"><widget class="QLabel" name="filenameCaption"><property name="text"><string>Filename</string></property></widget></item>
+           <item row="7" column="1"><widget class="QLineEdit" name="filenameEdit"><property name="placeholderText"><string>YYYY-MM-DD-HH-MM-SS_&lt;NAME&gt;_&lt;MapType&gt;_&lt;EPSG&gt;_&lt;FORMAT&gt;_&lt;LEVEL&gt;.tif</string></property></widget></item>
           </layout>
          </widget>
         </item>

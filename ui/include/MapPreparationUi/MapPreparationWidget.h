@@ -69,9 +69,11 @@ private:
   void updateCoordinateLabels(const QRectF &lonLatRect);
   void updateProjectionLabel();
   void updateExportCrsCombo(const QRectF &lonLatRect);
+  void updateDetailGsdLabel();
   void rebuildZoomCombo();
   void rebuildDetailLevelCombo();
   void refreshExportFilename();
+  int resolvedDetailZoom() const; // explicit or Auto-from-Max-size
   bool tryParseLatLon(const QString &text, double *latOut, double *lonOut) const;
   void jumpToLatLon(double lat, double lon);
   void startNominatimSearch(const QString &query);
@@ -101,6 +103,7 @@ private:
   QComboBox *m_zoomCombo = nullptr;
   QComboBox *m_exportCrsCombo = nullptr;
   QComboBox *m_detailLevelCombo = nullptr;
+  QLabel *m_detailGsdLabel = nullptr;
   QComboBox *m_resolutionCombo = nullptr;
   bool m_updatingZoomCombo = false;
   bool m_updatingDetailCombo = false;

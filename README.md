@@ -65,8 +65,8 @@ Smoke / tooling:
 2. **Tabs** (map only): Web Mercator · **UTM** (true on-the-fly warp of checked basemap(s)).  
 3. **Draw:** 1st **double-click** start → move (**no button hold**) → 2nd **double-click** finish. **Ctrl**=square, **Esc** cancels.  
 4. **Pan:** **LMB-drag** on empty map, or Space+left / MMB / RMB. Handles/body resize/move after commit. Tab 2: LMB pan + wheel zoom in UTM meters.  
-5. **Format** defaults to **COG**. KML ring Copy / Apply.  
-6. Download CRS / Detail Level / Name → Download.
+5. **Format** defaults to **COG**. Selection **Coords (JSON)** Copy / Apply (GeoJSON Polygon `[lon,lat]`; Apply also accepts loose pairs).  
+6. Download CRS / Detail Level (shows ≈ m/px) / Name → Download.
 
 ### Draw vs pan (UX)
 
@@ -93,7 +93,7 @@ Smoke / tooling:
 |---------|------|
 | **Zoom Level** | Map *view* zoom only |
 | **Download CRS** | GeoTIFF tags / geotransform. Default **Web Mercator EPSG:3857**. Optional **UTM** of selection (EPSG 326xx/327xx). Mosaic stays Mercator tile-native; UTM is axis-aligned tagging (no warp). |
-| **Detail Level** | Tile zoom for the export mosaic (basemap min–max). Default ~z15. **Auto** = derive zoom from Max size (legacy). |
+| **Detail Level** | Tile zoom for the export mosaic (basemap min–max). Default ~z15. **Auto** = derive zoom from Max size (legacy). Panel shows ≈ **m/px** (Web Mercator GSD at selection/map center). |
 | **Max size (px)** | Longest-side output **cap** (1024 / 2048 / 4096). |
 
 ## Extent in meters
@@ -143,7 +143,7 @@ Also checks `OSGEO4W_ROOT`, `C:\OSGeo4W*`, other `Program Files\QGIS *`, and `PA
 
 ## UTM overlay (Tab 1)
 
-Checkbox **Show UTM zones** draws standard 6° zone meridians, the equator, and `NN`/`NS` labels. Lightweight native paint (no WebEngine). Norway/Svalbard exceptions not modeled.
+Checkbox **Show UTM zones** (default **on**) draws standard 6° zone meridians, the equator, and per-zone labels. The map also shows a top-edge badge for the active zone (`32N` / `32S`) from selection center, else view center. Norway/Svalbard exceptions not modeled.
 
 ## GeoTIFF / COG (built-in writer)
 
@@ -165,15 +165,15 @@ Example: `2026-11-17-22-30-00_MyArea_osm_3857_COG_15.tif`
 ## Coordinates HUD & UTM
 
 - **Map top-right:** live mouse position — **WGS84 as `lat …, lon …`**, **UTM**, and **MGRS** spaced as `32 U MD 11111 22222`.
-- **Selection panel:** corners labeled lat/lon; UTM zone (primary = center; multi-zone note if needed).
+- **Selection panel:** corners labeled lat/lon; UTM zone (primary = center; multi-zone note if needed); **Coords (JSON)** GeoJSON Polygon copy/apply (`[lon,lat]`).
 - **Selection:** drag **inside** to move; red **handles** to resize; **Ctrl** constrains to a **square** (create or resize); yellow **center** crosshair.
-- **Show UTM zones:** optional map overlay of 6° zone boundaries + labels.
+- **Show UTM zones:** default-on map overlay of 6° zone boundaries + top-edge zone badge.
 
 ## Panels
 
 - **Left:** basemap list (check / reorder / context menu) — global for both tabs  
 - **Center:** Tab 1 Mercator / Tab 2 UTM-warped canvas  
-- **Right (top → bottom):** Map view (Zoom / projection / download source) → Selection (incl. KML) → Export settings  
+- **Right (top → bottom):** Map view (Zoom / projection / download source) → Selection (incl. JSON coords) → Export settings  
 
 ## Known limits
 

@@ -80,6 +80,24 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
     tr("Max size (px): longest-side output cap after stitching.\n"
        "With an explicit DetailLevel, only downscales if mosaic is larger.\n"
        "With Auto DetailLevel, also drives which tile zoom is chosen."));
+  if (m_detailGsdLabel)
+  {
+    m_detailGsdLabel->setToolTip(
+      tr("Approximate Web Mercator ground sample distance at selection/map center\n"
+         "for the Detail Level tile zoom: cos(lat)·156543/2^z m/px."));
+  }
+  if (m_kmlEdit)
+  {
+    m_kmlEdit->setToolTip(
+      tr("Copy/Apply selection coordinates.\n"
+         "Display format: GeoJSON Polygon with [lon, lat] (EPSG:4326).\n"
+         "Apply also accepts Feature/FeatureCollection, coordinate arrays,\n"
+         "or loose lon,lat (or lat,lon when detectable) number sequences."));
+  }
+
+  // Default: UTM zone overlay on (map widget + checkbox stay in sync).
+  m_utmCheck->setChecked(true);
+  m_map->setShowUtmZones(true);
 
   m_folderEdit->setText(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
                         + QStringLiteral("/MapPreparationTool"));
@@ -87,6 +105,7 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   updateDownloadSourceLabel();
   updateExportCrsCombo(QRectF());
   refreshExportFilename();
+  updateDetailGsdLabel();
 
   ui->mainSplitter->setStretchFactor(0, 0);
   ui->mainSplitter->setStretchFactor(1, 4);
@@ -111,6 +130,15 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
           this, &MapPreparationWidget::onZoomComboChanged);
   connect(m_detailLevelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
           this, &MapPreparationWidget::onDetailLevelChanged);
+  connect(m_resolutionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+          this, [this](int)
+  {
+    updateDetailGsdLabel();
+    if (!m_filenameTouched)
+    {
+      refreshExportFilename();
+    }
+  });
   connect(m_exportCrsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
           this, &MapPreparationWidget::onExportCrsChanged);
   connect(m_formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -174,6 +202,7 @@ void MapPreparationWidget::wireUiPointers()
   m_kmlApplyBtn = ui->kmlApplyBtn;
   m_exportCrsCombo = ui->exportCrsCombo;
   m_detailLevelCombo = ui->detailLevelCombo;
+  m_detailGsdLabel = ui->detailGsdLabel;
   m_resolutionCombo = ui->resolutionCombo;
   m_folderEdit = ui->folderEdit;
   m_browseBtn = ui->browseBtn;
@@ -384,6 +413,7 @@ void MapPreparationWidget::onSelectionChanged(const QRectF &lonLatRect)
 {
   updateCoordinateLabels(lonLatRect);
   updateExportCrsCombo(lonLatRect);
+  updateDetailGsdLabel();
   if (m_utmMap)
   {
     if (TileMath::isValidLonLatRect(lonLatRect))
@@ -521,11 +551,11 @@ void MapPreparationWidget::copyKmlRing()
   const QString text = m_kmlEdit ? m_kmlEdit->toPlainText().trimmed() : QString();
   if (text.isEmpty())
   {
-    m_statusLabel->setText(tr("No KML ring to copy — draw or apply a selection first."));
+    m_statusLabel->setText(tr("No coordinates to copy — draw or apply a selection first."));
     return;
   }
   QApplication::clipboard()->setText(text);
-  m_statusLabel->setText(tr("KML coordinates copied to clipboard."));
+  m_statusLabel->setText(tr("Coordinates (JSON) copied to clipboard."));
 }
 
 void MapPreparationWidget::applyKmlRing()
@@ -535,12 +565,12 @@ void MapPreparationWidget::applyKmlRing()
   QRectF box;
   if (!KmlCoords::parseRingToBBox(text, &box, &err))
   {
-    QMessageBox::warning(this, tr("KML coordinates"), err);
+    QMessageBox::warning(this, tr("Coordinates"), err);
     return;
   }
   m_map->setSelectionLonLat(box);
   m_map->fitLonLatRect(box);
-  m_statusLabel->setText(tr("Selection applied from KML ring bbox; map view fitted."));
+  m_statusLabel->setText(tr("Selection applied from coordinates bbox; map view fitted."));
 }
 
 
@@ -636,17 +666,98 @@ void MapPreparationWidget::rebuildDetailLevelCombo()
   }
   m_detailLevelCombo->setCurrentIndex(idx);
   m_updatingDetailCombo = false;
+  updateDetailGsdLabel();
+}
+
+int MapPreparationWidget::resolvedDetailZoom() const
+{
+  const int selected = selectedDetailZoom();
+  if (selected >= 0)
+  {
+    return selected;
+  }
+  const QString id = activeBasemapId();
+  const int zMin = Basemap::minZoom(id);
+  const int zMax = Basemap::maxZoom(id);
+  if (m_map && m_map->hasValidSelection())
+  {
+    return TileMath::zoomForResolution(m_map->selectionLonLat(),
+                                       selectedLongestSide(),
+                                       zMin,
+                                       zMax);
+  }
+  return qBound(zMin, m_preferredDetailZoom, zMax);
+}
+
+void MapPreparationWidget::updateDetailGsdLabel()
+{
+  if (!m_detailGsdLabel || !m_map)
+  {
+    return;
+  }
+
+  double lat = m_map->centerLonLat().y();
+  QString where = tr("map center");
+  if (m_map->hasValidSelection())
+  {
+    const QRectF r = m_map->selectionLonLat();
+    lat = 0.5 * (r.top() + r.bottom());
+    where = tr("selection center");
+  }
+
+  const int z = resolvedDetailZoom();
+  const int explicitZ = selectedDetailZoom();
+  const double mpp = TileMath::webMercatorMetersPerPixel(lat, z);
+  QString mppText;
+  if (mpp >= 100.0)
+  {
+    mppText = tr("%1 m/px").arg(QString::number(mpp, 'f', 0));
+  }
+  else if (mpp >= 10.0)
+  {
+    mppText = tr("%1 m/px").arg(QString::number(mpp, 'f', 1));
+  }
+  else if (mpp >= 1.0)
+  {
+    mppText = tr("%1 m/px").arg(QString::number(mpp, 'f', 2));
+  }
+  else
+  {
+    mppText = tr("%1 m/px").arg(QString::number(mpp, 'f', 3));
+  }
+
+  if (explicitZ < 0)
+  {
+    m_detailGsdLabel->setText(tr("%1 at z%2 (Auto)\n@ %3")
+                                .arg(mppText)
+                                .arg(z)
+                                .arg(where));
+  }
+  else
+  {
+    m_detailGsdLabel->setText(tr("%1 at z%2\n@ %3")
+                                .arg(mppText)
+                                .arg(z)
+                                .arg(where));
+  }
 }
 
 void MapPreparationWidget::onDetailLevelChanged(int index)
 {
   if (m_updatingDetailCombo || index < 0)
+  {
     return;
+  }
   const int z = m_detailLevelCombo->itemData(index).toInt();
   if (z >= 0)
+  {
     m_preferredDetailZoom = z;
+  }
   if (!m_filenameTouched)
+  {
     refreshExportFilename();
+  }
+  updateDetailGsdLabel();
   if (z < 0)
   {
     m_statusLabel->setText(tr("Detail Level: Auto — tile zoom from Max size (px)."));
@@ -654,14 +765,16 @@ void MapPreparationWidget::onDetailLevelChanged(int index)
   else
   {
     m_statusLabel->setText(tr("Detail Level: z%1 (export mosaic). Max size remains a pixel cap.")
-                   .arg(z));
+                             .arg(z));
   }
 }
 
 void MapPreparationWidget::onMapZoomChanged(int zoom)
 {
   if (m_updatingZoomCombo)
+  {
     return;
+  }
   const int idx = m_zoomCombo->findData(zoom);
   if (idx >= 0 && idx != m_zoomCombo->currentIndex())
   {
@@ -669,6 +782,7 @@ void MapPreparationWidget::onMapZoomChanged(int zoom)
     m_zoomCombo->setCurrentIndex(idx);
     m_updatingZoomCombo = false;
   }
+  updateDetailGsdLabel();
 }
 
 void MapPreparationWidget::onProjectionChanged(int index)

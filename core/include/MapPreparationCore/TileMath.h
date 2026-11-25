@@ -75,6 +75,14 @@ inline bool isValidLonLatRect(const QRectF &r)
   return r.right() > r.left() && r.top() > r.bottom();
 }
 
+// Approximate Web Mercator ground sample distance (m/px) at latitude for slippy zoom.
+inline double webMercatorMetersPerPixel(double latDeg, int zoom)
+{
+  zoom = qBound(0, zoom, 30);
+  const double cosLat = std::max(0.05, std::cos(qDegreesToRadians(clampLat(latDeg))));
+  return cosLat * 156543.03392804097 / static_cast<double>(1 << zoom);
+}
+
 // Choose slippy-map zoom so that the longer bbox edge maps to ~targetLongestPx pixels.
 inline int zoomForResolution(const QRectF &lonLatRect,
                int targetLongestPx,

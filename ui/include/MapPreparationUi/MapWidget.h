@@ -82,6 +82,12 @@ public:
   int basemapMinZoom() const;
   int basemapMaxZoom() const;
 
+  // Current view center (lon, lat).
+  QPointF centerLonLat() const
+  {
+    return m_centerLonLat;
+  }
+
   // Pan/zoom map to WGS84 point (lon, lat). Optional zoom override (>=0).
   void goToLonLat(double lonDeg, double latDeg, int zoom = -1);
 
@@ -146,6 +152,7 @@ private:
   void drawBasemapLayers(QPainter &p) const;
   void drawUtmOverlay(QPainter &p) const;
   void drawUtmFocusGrid(QPainter &p) const;
+  void drawUtmZoneEdgeLabel(QPainter &p) const;
   void drawMouseHud(QPainter &p) const;
   void drawSelection(QPainter &p) const;
   void drawExtentLabel(QPainter &p, const QRect &selScreen) const;
@@ -166,7 +173,7 @@ private:
   int m_zoom = 3;
   QPointF m_centerLonLat{-20.0, 30.0}; // lon, lat
   QVector<BasemapLayer> m_layers;
-  bool m_showUtmZones = false;
+  bool m_showUtmZones = true;
   bool m_showExtentLabel = true;
   ProjectionMode m_projectionMode = ProjectionMode::WebMercator;
   int m_focusUtmZone = 33;
