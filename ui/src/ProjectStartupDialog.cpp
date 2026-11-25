@@ -120,6 +120,7 @@ void ProjectStartupDialog::onCreate()
 
   ProjectState initial;
   initial.name = m_nameEdit->text().trimmed();
+  initial.exportName = initial.name; // export Name defaults to project name
   QString err;
   QString mpt;
   if (!ProjectFile::createNew(m_folderEdit->text().trimmed(), initial.name, initial, &mpt, &err))

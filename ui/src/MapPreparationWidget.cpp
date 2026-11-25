@@ -1135,9 +1135,19 @@ void MapPreparationWidget::applyProjectState(const ProjectState &state)
   {
     m_formatCombo->setCurrentIndex(fmtIdx);
   }
-  if (!state.exportName.isEmpty())
+  // Prefill export Name from project when unset or legacy "export"; keep custom edits.
   {
-    m_nameEdit->setText(state.exportName);
+    const QString projectName = !state.name.isEmpty()
+                                  ? state.name
+                                  : QFileInfo(m_mptPath).completeBaseName();
+    const QString saved = state.exportName.trimmed();
+    const QString useName = (saved.isEmpty() || saved == QStringLiteral("export"))
+                              ? (projectName.isEmpty() ? QStringLiteral("export") : projectName)
+                              : saved;
+    if (m_nameEdit)
+    {
+      m_nameEdit->setText(useName);
+    }
   }
   refreshExportFilename();
   updateDetailGsdLabel();
@@ -1177,7 +1187,14 @@ ProjectState MapPreparationWidget::captureProjectState() const
   s.exportEpsg = selectedExportEpsg();
   s.basemapId = activeBasemapId();
   s.formatId = m_formatCombo ? m_formatCombo->currentData().toString() : QStringLiteral("cog");
-  s.exportName = m_nameEdit ? m_nameEdit->text().trimmed() : QStringLiteral("export");
+  {
+    QString exportName = m_nameEdit ? m_nameEdit->text().trimmed() : QString();
+    if (exportName.isEmpty())
+    {
+      exportName = s.name.isEmpty() ? QStringLiteral("export") : s.name;
+    }
+    s.exportName = exportName;
+  }
   return s;
 }
 

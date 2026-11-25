@@ -32,7 +32,8 @@ struct ProjectState
   int exportEpsg = 3857;
   QString basemapId = QStringLiteral("osm"); // topmost checked (download source)
   QString formatId = QStringLiteral("cog"); // geotiff | cog
-  QString exportName = QStringLiteral("export");
+  // Empty = UI defaults to project name on open/create.
+  QString exportName;
   QVector<ProjectBasemapLayer> layers; // empty = use app defaults on load
 };
 
