@@ -5,6 +5,7 @@
 #include <MapPreparationCore/KmlCoords.h>
 #include <MapPreparationCore/ProjectFile.h>
 #include <MapPreparationCore/TileMath.h>
+#include <MapPreparationUi/ExportLayersDialog.h>
 #include <MapPreparationUi/MapWidget.h>
 #include <MapPreparationUi/ProjectStartupDialog.h>
 #include <MapPreparationUi/RecentProjects.h>
@@ -1437,46 +1438,66 @@ GeoTiffExporter::Format MapPreparationWidget::selectedFormat() const
 void MapPreparationWidget::downloadSelection()
 {
   if (m_exporting)
+  {
     return;
-  if (!m_map->hasValidSelection())
+  }
+  if (!m_map || !m_map->hasValidSelection())
   {
     QMessageBox::warning(this, tr("No selection"), tr("Select a rectangle on the map first."));
     return;
   }
-  const QString basemap = activeBasemapId();
-  if (!Basemap::isSupported(basemap))
+
+  ExportLayersDialog::Params params;
+  params.exportFolder = m_folderEdit ? m_folderEdit->text().trimmed() : QString();
+  if (params.exportFolder.isEmpty() && !m_mptPath.isEmpty())
   {
-    QMessageBox::warning(this, tr("Basemap"), tr("Selected basemap is not available for download."));
-    return;
+    params.exportFolder = MapPreparationCore::ProjectFile::exportDirFromMpt(m_mptPath);
   }
-  const QString fmt = m_formatCombo->currentData().toString();
-  if (fmt != QLatin1String("geotiff") && fmt != QLatin1String("cog"))
+  params.namePrefix = m_nameEdit ? m_nameEdit->text().trimmed() : m_projectName;
+  if (params.namePrefix.isEmpty())
   {
-    QMessageBox::warning(this, tr("Format"), tr("Only GeoTIFF and COG are implemented."));
+    params.namePrefix = m_projectName.isEmpty() ? QStringLiteral("export") : m_projectName;
+  }
+  params.selectionLonLat = m_map->selectionLonLat();
+  params.defaultDetailZoom = selectedDetailZoom();
+  params.defaultFormat = selectedFormat();
+  params.defaultEpsg = selectedExportEpsg();
+
+  params.epsgOptions.push_back({tr("Web Mercator (EPSG:3857)"), 3857});
+  {
+    const GeoCoords::SelectionZones zones = GeoCoords::zonesForRect(params.selectionLonLat);
+    if (zones.primaryEpsg > 0)
+    {
+      params.epsgOptions.push_back(
+        {tr("UTM %1 (EPSG:%2)").arg(zones.primary).arg(zones.primaryEpsg), zones.primaryEpsg});
+    }
+  }
+
+  for (const BasemapLayer &layer : m_map->layers())
+  {
+    if (!layer.visible || !Basemap::isSupported(layer.id))
+    {
+      continue;
+    }
+    ExportLayersDialog::LayerRow row;
+    row.basemapId = layer.id;
+    row.displayName = Basemap::displayName(layer.id);
+    params.layers.push_back(row);
+  }
+  if (params.layers.isEmpty())
+  {
+    QMessageBox::warning(this,
+                         tr("Export layers"),
+                         tr("Check at least one basemap layer in the list first."));
     return;
   }
 
-  const QString folder = m_folderEdit->text().trimmed();
-  if (!QDir().mkpath(folder))
-  {
-    QMessageBox::critical(this, tr("Folder"), tr("Could not create folder:\n%1").arg(folder));
-    return;
-  }
-
-  if (m_filenameEdit->text().trimmed().isEmpty() || !m_filenameTouched)
-    refreshExportFilename();
-
-  const QString out = buildOutputPath();
-  m_exporting = true;
-  m_downloadBtn->setEnabled(false);
-  m_progress->setVisible(true);
-  m_statusLabel->setText(tr("Starting export…"));
-  m_exporter->exportRectangle(m_map->selectionLonLat(),
-                out,
-                basemap,
-                selectedFormat(),
-                selectedDetailZoom(),
-                selectedExportEpsg());
+  ExportLayersDialog dlg(params, this);
+  dlg.exec();
+  // Sync Name prefix back if user changed it in the dialog (optional convenience).
+  // Keep main panel Name as source of truth until next open — do not overwrite custom edits here.
+  m_statusLabel->setText(tr("Export dialog closed."));
+  m_downloadBtn->setEnabled(m_map->hasValidSelection());
 }
 
 void MapPreparationWidget::onExportProgress(const QString &message)

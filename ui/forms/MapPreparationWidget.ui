@@ -176,7 +176,8 @@
          <item>
           <widget class="QPushButton" name="downloadBtn">
            <property name="enabled"><bool>false</bool></property>
-           <property name="text"><string>Download selected rectangle</string></property>
+           <property name="text"><string>Export layers…</string></property>
+           <property name="toolTip"><string>Export checked basemap layers for the selection (one file per layer)</string></property>
           </widget>
          </item>
          <item>

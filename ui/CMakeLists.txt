@@ -3,10 +3,12 @@ add_library(MapPreparationUi STATIC
   src/UtmMapWidget.cpp
   src/MapPreparationWidget.cpp
   src/ProjectStartupDialog.cpp
+  src/ExportLayersDialog.cpp
   include/MapPreparationUi/MapWidget.h
   include/MapPreparationUi/UtmMapWidget.h
   include/MapPreparationUi/MapPreparationWidget.h
   include/MapPreparationUi/ProjectStartupDialog.h
+  include/MapPreparationUi/ExportLayersDialog.h
   forms/MapPreparationWidget.ui
 )
 
