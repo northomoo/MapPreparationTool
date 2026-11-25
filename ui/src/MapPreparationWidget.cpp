@@ -1,7 +1,6 @@
 #include <MapPreparationUi/MapPreparationWidget.h>
 #include "ui_MapPreparationWidget.h"
 #include <MapPreparationCore/Basemap.h>
-#include <MapPreparationCore/GdalTools.h>
 #include <MapPreparationCore/GeoCoords.h>
 #include <MapPreparationCore/KmlCoords.h>
 #include <MapPreparationCore/TileMath.h>
@@ -95,7 +94,6 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
   ui->mainSplitter->setSizes({220, 780, 380});
 
   connect(m_map, &MapWidget::selectionChanged, this, &MapPreparationWidget::onSelectionChanged);
-  connect(m_map, &MapWidget::selectionCommitted, this, &MapPreparationWidget::onSelectionCommitted);
   connect(m_map, &MapWidget::projectionChanged, this, &MapPreparationWidget::onMapProjectionChanged);
   connect(m_map, &MapWidget::zoomChanged, this, &MapPreparationWidget::onMapZoomChanged);
   connect(m_map, &MapWidget::layersChanged, this, &MapPreparationWidget::onMapLayersChanged);
@@ -407,99 +405,6 @@ void MapPreparationWidget::onSelectionChanged(const QRectF &lonLatRect)
   m_downloadBtn->setEnabled(ok && !m_exporting);
 }
 
-void MapPreparationWidget::onSelectionCommitted(const QRectF &lonLatRect)
-{
-  if (!TileMath::isValidLonLatRect(lonLatRect))
-  {
-    return;
-  }
-  const GeoCoords::SelectionZones zones = GeoCoords::zonesForRect(lonLatRect);
-  if (zones.primaryEpsg <= 0)
-  {
-    m_statusLabel->setText(tr("Selection committed — outside UTM latitude range; Tab 2 not adapted."));
-    return;
-  }
-
-  const QString msg = tr(
-    "Adapt UTM tab to this selection?\n\n"
-    "Selection primary zone: UTM %1 (EPSG:%2).\n\n"
-    "Yes will switch to Tab 2, set EPSG:%2, warp checked basemap(s) into that UTM CRS, "
-    "fit the view to the selection, and prefer Download CRS EPSG:%2.\n\n"
-    "Tab 1 (Web Mercator) is unchanged.")
-    .arg(zones.primary)
-    .arg(zones.primaryEpsg);
-
-  const auto answer = QMessageBox::question(
-    this,
-    tr("Configure UTM tab"),
-    msg,
-    QMessageBox::Yes | QMessageBox::No,
-    QMessageBox::Yes);
-
-  if (answer == QMessageBox::Yes)
-  {
-    configureUtmTabForSelection(lonLatRect);
-  }
-  else
-  {
-    m_statusLabel->setText(tr("Selection committed — UTM tab left unchanged."));
-  }
-}
-
-void MapPreparationWidget::configureUtmTabForSelection(const QRectF &lonLatRect)
-{
-  const GeoCoords::SelectionZones zones = GeoCoords::zonesForRect(lonLatRect);
-  if (zones.primaryEpsg <= 0)
-  {
-    return;
-  }
-  m_utmTabEpsg = zones.primaryEpsg;
-
-  ui->mapTabs->setCurrentWidget(ui->utmTab);
-  updateUtmTabStatus(zones.primaryEpsg, zones.primary);
-
-  if (m_utmMap)
-  {
-    m_utmMap->setLayers(m_map->layers());
-    m_utmMap->configureForSelection(lonLatRect);
-  }
-
-  // Prefer matching Download CRS for export tags.
-  updateExportCrsCombo(lonLatRect);
-  const int crsIdx = m_exportCrsCombo->findData(zones.primaryEpsg);
-  if (crsIdx >= 0)
-  {
-    m_exportCrsCombo->setCurrentIndex(crsIdx);
-  }
-
-  updateProjectionLabel();
-  if (!m_filenameTouched)
-  {
-    refreshExportFilename();
-  }
-
-  const MapPreparationCore::GdalPaths gdal = MapPreparationCore::GdalTools::detect();
-  const QString backend = gdal.valid
-    ? tr("GDAL gdalwarp preferred (%1)").arg(gdal.version.isEmpty()
-                                               ? gdal.root
-                                               : gdal.version.section(QLatin1Char('\n'), 0, 0))
-    : tr("CPU bilinear fallback (GDAL not found)");
-  m_statusLabel->setText(
-    tr("UTM tab configured for UTM %1 / EPSG:%2 — %3.")
-      .arg(zones.primary)
-      .arg(zones.primaryEpsg)
-      .arg(backend));
-}
-
-void MapPreparationWidget::updateUtmTabStatus(int epsg, const QString &zoneLabel)
-{
-  const int utmIndex = ui->mapTabs->indexOf(ui->utmTab);
-  if (utmIndex >= 0)
-  {
-    ui->mapTabs->setTabText(utmIndex, tr("UTM %1 (EPSG:%2)").arg(zoneLabel).arg(epsg));
-  }
-}
-
 void MapPreparationWidget::updateExportCrsCombo(const QRectF &lonLatRect)
 {
   m_updatingExportCrs = true;
@@ -643,7 +548,7 @@ void MapPreparationWidget::applyKmlRing()
 void MapPreparationWidget::updateProjectionLabel()
 {
   QString text = m_map->projectionStatusText();
-  if (m_utmMap && m_utmTabEpsg > 0)
+  if (m_utmMap)
   {
     text += QStringLiteral("\nTab 2: %1").arg(m_utmMap->statusText());
   }
