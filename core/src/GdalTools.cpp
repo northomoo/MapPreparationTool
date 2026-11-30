@@ -40,6 +40,11 @@ GdalPaths pathsFromRoot(const QString &rootIn)
   {
     out.gdalTranslate = translate;
   }
+  const QString info = out.binDir + QStringLiteral("/gdalinfo.exe");
+  if (QFileInfo::exists(info))
+  {
+    out.gdalInfo = info;
+  }
 
   const QString dataA = root + QStringLiteral("/apps/gdal/share/gdal");
   const QString dataB = root + QStringLiteral("/share/gdal");
@@ -172,6 +177,16 @@ GdalPaths tryCandidateRoots()
       p.root = root;
       p.binDir = bin;
       p.gdalwarp = candidate;
+      const QString translate = bin + QStringLiteral("/gdal_translate.exe");
+      if (QFileInfo::exists(translate))
+      {
+        p.gdalTranslate = translate;
+      }
+      const QString info = bin + QStringLiteral("/gdalinfo.exe");
+      if (QFileInfo::exists(info))
+      {
+        p.gdalInfo = info;
+      }
       p.gdalData = sys.value(QStringLiteral("GDAL_DATA"));
       p.projData = sys.value(QStringLiteral("PROJ_DATA"));
       if (p.projData.isEmpty())

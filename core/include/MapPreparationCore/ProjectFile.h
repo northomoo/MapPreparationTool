@@ -14,6 +14,8 @@ struct ProjectBasemapLayer
   QString id;
   bool visible = true;
   double opacity = 1.0;
+  // Absolute path for file: layers (also encoded in id as file:<path>).
+  QString filePath;
 };
 
 // *.mpt project document (JSON). Project directory = folder containing the .mpt file.

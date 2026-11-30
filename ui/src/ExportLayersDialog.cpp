@@ -1,6 +1,7 @@
 #include <MapPreparationUi/ExportLayersDialog.h>
 
 #include <MapPreparationCore/Basemap.h>
+#include <MapPreparationCore/LocalRaster.h>
 #include <MapPreparationCore/TileMath.h>
 
 #include <QAbstractItemView>
@@ -156,6 +157,12 @@ ExportLayersDialog::ExportLayersDialog(const Params &params, QWidget *parent)
 void ExportLayersDialog::fillDetailCombo(QComboBox *combo, const QString &basemapId, int preferredZoom) const
 {
   combo->clear();
+  if (Basemap::isFileLayer(basemapId))
+  {
+    combo->addItem(tr("source — native"), preferredZoom);
+    combo->setEnabled(false);
+    return;
+  }
   const int zMin = Basemap::minZoom(basemapId);
   const int zMax = Basemap::maxZoom(basemapId);
   for (int z = zMin; z <= zMax; ++z)
@@ -197,28 +204,42 @@ void ExportLayersDialog::populateTable()
     {
       continue;
     }
-    const bool fetchable = Basemap::canFetchTiles(layer.basemapId);
+    const bool exportable = Basemap::canExportLayer(layer.basemapId);
+    const bool isFile = Basemap::isFileLayer(layer.basemapId);
     const int row = m_table->rowCount();
     m_table->insertRow(row);
 
     auto *checkItem = new QTableWidgetItem();
-    checkItem->setFlags(fetchable
+    checkItem->setFlags(exportable
                           ? (Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable)
                           : (Qt::ItemIsUserCheckable | Qt::ItemIsSelectable));
-    checkItem->setCheckState(fetchable ? Qt::Checked : Qt::Unchecked);
+    checkItem->setCheckState(exportable ? Qt::Checked : Qt::Unchecked);
     checkItem->setData(Qt::UserRole, layer.basemapId);
-    if (!fetchable)
+    const QString filePath = !layer.filePath.isEmpty()
+                               ? layer.filePath
+                               : (isFile ? Basemap::filePathFromId(layer.basemapId) : QString());
+    checkItem->setData(Qt::UserRole + 1, filePath);
+    if (!exportable)
     {
       checkItem->setToolTip(tr("No free XYZ tiles wired for this layer yet."));
+    }
+    else if (isFile)
+    {
+      checkItem->setToolTip(tr("Local file export via gdalwarp AOI crop.\n%1")
+                              .arg(QDir::toNativeSeparators(filePath)));
     }
     m_table->setItem(row, ColCheck, checkItem);
 
     auto *nameItem = new QTableWidgetItem(layer.displayName);
     nameItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-    if (!fetchable)
+    if (!exportable)
     {
       nameItem->setForeground(QBrush(QColor(QStringLiteral("#888"))));
       nameItem->setToolTip(Basemap::resolutionHints(layer.basemapId));
+    }
+    else if (isFile)
+    {
+      nameItem->setToolTip(QDir::toNativeSeparators(filePath));
     }
     m_table->setItem(row, ColLayer, nameItem);
 
@@ -238,16 +259,24 @@ void ExportLayersDialog::populateTable()
 
     auto *pxItem = new QTableWidgetItem(QStringLiteral("—"));
     pxItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-    pxItem->setToolTip(tr("Approximate Web Mercator ground sample distance at selection center."));
+    pxItem->setToolTip(isFile
+                         ? tr("File export keeps source resolution (Detail Level ignored).")
+                         : tr("Approximate Web Mercator ground sample distance at selection center."));
     m_table->setItem(row, ColPixelSize, pxItem);
 
     auto *formatCombo = new QComboBox(m_table);
     formatCombo->addItem(tr("GeoTIFF"), QStringLiteral("geotiff"));
     formatCombo->addItem(tr("COG"), QStringLiteral("cog"));
-    // OSM → GeoTIFF; other layers → COG (or dialog-wide default when matching).
+    // OSM / file → GeoTIFF; other layers → COG.
     const QString prefer = Basemap::preferredFormatId(layer.basemapId);
     const int preferIdx = formatCombo->findData(prefer);
     formatCombo->setCurrentIndex(preferIdx >= 0 ? preferIdx : 0);
+    if (isFile)
+    {
+      // File path always writes GeoTIFF via gdalwarp for now.
+      formatCombo->setCurrentIndex(formatCombo->findData(QStringLiteral("geotiff")));
+      formatCombo->setEnabled(false);
+    }
     connect(formatCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &ExportLayersDialog::refreshFilenamePreviews);
     m_table->setCellWidget(row, ColFormat, formatCombo);
@@ -489,7 +518,7 @@ void ExportLayersDialog::setExportUiBusy(bool busy)
       fmt->setEnabled(!busy);
     }
     QTableWidgetItem *check = m_table->item(row, ColCheck);
-    if (check && Basemap::canFetchTiles(check->data(Qt::UserRole).toString()))
+    if (check && Basemap::canExportLayer(check->data(Qt::UserRole).toString()))
     {
       check->setFlags(busy
                         ? (Qt::ItemIsUserCheckable | Qt::ItemIsSelectable)
@@ -534,9 +563,14 @@ void ExportLayersDialog::onStartClicked()
     }
     Job job;
     job.basemapId = check->data(Qt::UserRole).toString();
-    if (!Basemap::canFetchTiles(job.basemapId))
+    if (!Basemap::canExportLayer(job.basemapId))
     {
       continue;
+    }
+    job.filePath = check->data(Qt::UserRole + 1).toString();
+    if (Basemap::isFileLayer(job.basemapId) && job.filePath.isEmpty())
+    {
+      job.filePath = Basemap::filePathFromId(job.basemapId);
     }
     job.detailZoom = detailZoomAtRow(row);
     job.format = formatAtRow(row);
@@ -576,6 +610,31 @@ void ExportLayersDialog::startNextJob()
                            .arg(m_queueIndex + 1)
                            .arg(m_queue.size())
                            .arg(job.label));
+
+  if (Basemap::isFileLayer(job.basemapId))
+  {
+    QString err;
+    m_statusLabel->setText(tr("Exporting %1 / %2: %3 (gdalwarp…)")
+                             .arg(m_queueIndex + 1)
+                             .arg(m_queue.size())
+                             .arg(job.label));
+    const bool ok = MapPreparationCore::LocalRaster::exportAoi(
+      job.filePath, m_params.selectionLonLat, job.outputPath, currentEpsg(), &err);
+    // Defer so progress UI can paint before the next job.
+    QTimer::singleShot(0, this, [this, ok, err, path = job.outputPath]()
+    {
+      if (ok)
+      {
+        onExportFinished(path);
+      }
+      else
+      {
+        onExportFailed(err.isEmpty() ? tr("File basemap export failed.") : err);
+      }
+    });
+    return;
+  }
+
   m_exporter->exportRectangle(m_params.selectionLonLat,
                               job.outputPath,
                               job.basemapId,

@@ -18,6 +18,8 @@ struct BasemapLayer
   QString id;
   bool visible = true;
   qreal opacity = 1.0; // 0..1
+  // Absolute path for local file: basemaps (empty for XYZ layers).
+  QString filePath;
 };
 
 class MapWidget : public QWidget
@@ -151,6 +153,8 @@ private:
   void requestVisibleTiles();
   void fetchTile(const QString &basemapId, int z, int x, int y);
   void drawBasemapLayers(QPainter &p) const;
+  void drawFileLayer(QPainter &p, const BasemapLayer &layer) const;
+  void ensureFileLayerCache(const BasemapLayer &layer) const;
   void drawUtmOverlay(QPainter &p) const;
   void drawUtmFocusGrid(QPainter &p) const;
   void drawUtmZoneEdgeLabel(QPainter &p) const;
@@ -168,9 +172,19 @@ private:
   static constexpr int kHandleSize = 10;
   static constexpr int kHandleHitSlop = 6;
 
+  struct FileLayerCache
+  {
+    QString path;
+    QImage image;
+    QRectF wgs84Bounds; // west/north → east/south
+    bool hasBounds = false;
+    bool attempted = false;
+  };
+
   QNetworkAccessManager m_nam;
   QHash<QString, QImage> m_tiles;
   QSet<QString> m_inflight;
+  mutable QHash<QString, FileLayerCache> m_fileCache;
 
   int m_zoom = 3;
   QPointF m_centerLonLat{-20.0, 30.0}; // lon, lat

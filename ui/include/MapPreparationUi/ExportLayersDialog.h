@@ -26,6 +26,7 @@ public:
   {
     QString basemapId;
     QString displayName;
+    QString filePath; // set for file: basemaps
   };
 
   struct Params
@@ -56,6 +57,7 @@ private:
   struct Job
   {
     QString basemapId;
+    QString filePath;
     int detailZoom = 15;
     GeoTiffExporter::Format format = GeoTiffExporter::Format::Cog;
     QString outputPath;
