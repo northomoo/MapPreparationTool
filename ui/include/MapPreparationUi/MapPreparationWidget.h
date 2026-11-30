@@ -27,6 +27,8 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class QPoint;
 class QCloseEvent;
+class QEvent;
+class QIcon;
 class QMenu;
 class QToolBar;
 
@@ -52,6 +54,7 @@ public:
 
 protected:
   void closeEvent(QCloseEvent *event) override;
+  bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
   void onSelectionChanged(const QRectF &lonLatRect);
@@ -69,6 +72,7 @@ private slots:
   void onBasemapItemChanged(QListWidgetItem *item);
   void onBasemapRowsMoved();
   void onBasemapContextMenu(const QPoint &pos);
+  void onImportBasemapFiles();
   void onMapLayersChanged();
   void onMapViewChanged();
   void copyKmlRing();
@@ -93,6 +97,9 @@ private:
   void applyBasemapListToMap();
   void updateDownloadSourceLabel();
   void syncFormatComboToActiveBasemap();
+  bool importBasemapPaths(const QStringList &paths);
+  void removeBasemapItem(QListWidgetItem *item);
+  QIcon fileBasemapIcon() const;
   void updateCoordinateLabels(const QRectF &lonLatRect);
   void updateProjectionLabel();
   void updateExportCrsCombo(const QRectF &lonLatRect);
@@ -130,6 +137,7 @@ private:
   QElapsedTimer m_lastNominatimAt;
 
   QListWidget *m_basemapList = nullptr;
+  QPushButton *m_importBasemapBtn = nullptr;
   QLabel *m_downloadSourceLabel = nullptr;
   QComboBox *m_projectionCombo = nullptr;
   QComboBox *m_zoomCombo = nullptr;

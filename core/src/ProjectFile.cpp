@@ -1,4 +1,5 @@
 #include <MapPreparationCore/ProjectFile.h>
+#include <MapPreparationCore/Basemap.h>
 #include <MapPreparationCore/TileMath.h>
 
 #include <QDateTime>
@@ -198,6 +199,16 @@ bool ProjectFile::load(const QString &mptPath, ProjectState *stateOut, QString *
       {
         layer.opacity = 1.0;
       }
+      layer.filePath = o.value(QStringLiteral("filePath")).toString();
+      if (layer.filePath.isEmpty() && Basemap::isFileLayer(layer.id))
+      {
+        layer.filePath = Basemap::filePathFromId(layer.id);
+      }
+      if (Basemap::isFileLayer(layer.id) && !layer.filePath.isEmpty())
+      {
+        // Normalize id from persisted path (handles separator differences).
+        layer.id = Basemap::fileLayerId(layer.filePath);
+      }
       s.layers.push_back(layer);
     }
   }
@@ -227,6 +238,14 @@ bool ProjectFile::save(const QString &mptPath, const ProjectState &state, QStrin
     o.insert(QStringLiteral("id"), layer.id);
     o.insert(QStringLiteral("visible"), layer.visible);
     o.insert(QStringLiteral("opacity"), layer.opacity);
+    const QString filePath = !layer.filePath.isEmpty()
+                               ? layer.filePath
+                               : (Basemap::isFileLayer(layer.id) ? Basemap::filePathFromId(layer.id)
+                                                                : QString());
+    if (!filePath.isEmpty())
+    {
+      o.insert(QStringLiteral("filePath"), QDir::fromNativeSeparators(filePath));
+    }
     layersArr.append(o);
   }
 

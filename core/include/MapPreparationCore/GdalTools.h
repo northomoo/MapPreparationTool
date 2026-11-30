@@ -14,6 +14,7 @@ struct GdalPaths
   QString root;           // e.g. C:/Program Files/QGIS 4.2.3
   QString gdalwarp;       // .../bin/gdalwarp.exe
   QString gdalTranslate;  // .../bin/gdal_translate.exe (optional)
+  QString gdalInfo;       // .../bin/gdalinfo.exe (optional)
   QString binDir;
   QString gdalData;       // GDAL_DATA
   QString gdalDriverPath; // GDAL_DRIVER_PATH

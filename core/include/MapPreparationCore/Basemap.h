@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QDir>
+#include <QFileInfo>
 #include <QImage>
 #include <QString>
 #include <QStringList>
@@ -23,19 +25,50 @@ inline QStringList allIds()
   };
 }
 
+// Local image / GeoTIFF basemap: id = "file:" + absolute path (forward slashes).
+inline bool isFileLayer(const QString &id)
+{
+  return id.startsWith(QStringLiteral("file:"));
+}
+
+inline QString fileLayerId(const QString &absolutePath)
+{
+  const QString abs = QFileInfo(absolutePath).absoluteFilePath();
+  return QStringLiteral("file:") + QDir::fromNativeSeparators(abs);
+}
+
+inline QString filePathFromId(const QString &id)
+{
+  if (!isFileLayer(id))
+  {
+    return QString();
+  }
+  return QDir::toNativeSeparators(id.mid(5));
+}
+
 inline bool isSupported(const QString &id)
 {
-  return allIds().contains(id);
+  return allIds().contains(id) || isFileLayer(id);
 }
 
 // Layers that currently have a free slippy XYZ endpoint wired for display/export.
 inline bool canFetchTiles(const QString &id)
 {
+  if (isFileLayer(id))
+  {
+    return false;
+  }
   return id == QStringLiteral("osm")
        || id == QStringLiteral("srtm")
        || id == QStringLiteral("esri")
        || id == QStringLiteral("google_sat")
        || id == QStringLiteral("google_terrain");
+}
+
+// Local rasters export via GDAL crop/warp (not tile fetch).
+inline bool canExportLayer(const QString &id)
+{
+  return canFetchTiles(id) || isFileLayer(id);
 }
 
 inline bool isUnofficialGoogle(const QString &id)
@@ -56,6 +89,12 @@ inline bool isElevationLayer(const QString &id)
 
 inline QString displayName(const QString &id)
 {
+  if (isFileLayer(id))
+  {
+    const QString path = filePathFromId(id);
+    const QString name = QFileInfo(path).fileName();
+    return name.isEmpty() ? path : name;
+  }
   if (id == QStringLiteral("esri"))
   {
     return QStringLiteral("Esri World Imagery");
@@ -90,6 +129,10 @@ inline QString displayName(const QString &id)
 // Short MapType tag for export filenames (kind of imagery / DEM).
 inline QString mapTypeTag(const QString &id)
 {
+  if (isFileLayer(id))
+  {
+    return QStringLiteral("raster");
+  }
   if (id == QStringLiteral("osm"))
   {
     return QStringLiteral("osm");
@@ -117,7 +160,7 @@ inline QString mapTypeTag(const QString &id)
 // OpenStreetMap prefers plain GeoTIFF; other layers default to COG.
 inline QString preferredFormatId(const QString &id)
 {
-  if (id == QStringLiteral("osm"))
+  if (id == QStringLiteral("osm") || isFileLayer(id))
   {
     return QStringLiteral("geotiff");
   }
@@ -127,6 +170,10 @@ inline QString preferredFormatId(const QString &id)
 // Source abbreviation for export filenames (provider id).
 inline QString sourceAbbr(const QString &id)
 {
+  if (isFileLayer(id))
+  {
+    return QStringLiteral("FILE");
+  }
   if (id == QStringLiteral("osm"))
   {
     return QStringLiteral("OSM");
@@ -195,6 +242,10 @@ inline QString tileUrl(const QString &id, int z, int x, int y)
 
 inline QString attribution(const QString &id)
 {
+  if (isFileLayer(id))
+  {
+    return QStringLiteral("Local file: %1").arg(QFileInfo(filePathFromId(id)).fileName());
+  }
   if (id == QStringLiteral("esri"))
   {
     return QStringLiteral(
@@ -224,6 +275,14 @@ inline QString attribution(const QString &id)
 
 inline QString resolutionHints(const QString &id)
 {
+  if (isFileLayer(id))
+  {
+    return QStringLiteral(
+      "Local raster file (GeoTIFF / image).\n"
+      "Display uses georeferencing when GDAL can resolve WGS84 bounds.\n"
+      "Export crops the AOI with gdalwarp (requires QGIS/OSGeo4W GDAL).\n"
+      "Detail Level is ignored for file exports (source resolution kept).");
+  }
   if (id == QStringLiteral("esri"))
   {
     return QStringLiteral(
@@ -282,6 +341,10 @@ inline int minZoom(const QString &id)
 
 inline int maxZoom(const QString &id)
 {
+  if (isFileLayer(id))
+  {
+    return 22;
+  }
   if (id == QStringLiteral("google_sat"))
   {
     return 20;
@@ -312,6 +375,12 @@ inline QString zoomRangeLabel(const QString &id)
 
 inline QString infoBlock(const QString &id)
 {
+  if (isFileLayer(id))
+  {
+    // Prefer LocalRaster::infoBlock from the UI (richer GDAL metadata).
+    return QStringLiteral("%1\n\n%2\n\n%3")
+      .arg(displayName(id), attribution(id), resolutionHints(id));
+  }
   return QStringLiteral("%1\n\n%2\n\nZoom levels: %3\n\n%4")
     .arg(displayName(id), attribution(id), zoomRangeLabel(id), resolutionHints(id));
 }

@@ -199,7 +199,9 @@ void UtmMapWidget::startLayerStackRender()
   // Paint bottom-first: reverse of list (list top = topmost).
   for (int i = m_layers.size() - 1; i >= 0; --i)
   {
-    if (m_layers[i].visible && Basemap::isSupported(m_layers[i].id))
+    // File rasters are drawn on the Mercator tab; UTM warp still uses XYZ tiles only.
+    if (m_layers[i].visible && Basemap::isSupported(m_layers[i].id)
+        && Basemap::canFetchTiles(m_layers[i].id))
     {
       m_renderLayers.push_back(m_layers[i]);
     }

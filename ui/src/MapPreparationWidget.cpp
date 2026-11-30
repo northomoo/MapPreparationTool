@@ -3,6 +3,7 @@
 #include <MapPreparationCore/Basemap.h>
 #include <MapPreparationCore/GeoCoords.h>
 #include <MapPreparationCore/KmlCoords.h>
+#include <MapPreparationCore/LocalRaster.h>
 #include <MapPreparationCore/ProjectFile.h>
 #include <MapPreparationCore/TileMath.h>
 #include <MapPreparationUi/ExportLayersDialog.h>
@@ -22,9 +23,14 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QIcon>
+#include <QMimeData>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -162,6 +168,17 @@ MapPreparationWidget::MapPreparationWidget(QWidget *parent)
           this, &MapPreparationWidget::onBasemapRowsMoved);
   connect(m_basemapList, &QListWidget::customContextMenuRequested,
           this, &MapPreparationWidget::onBasemapContextMenu);
+  if (m_importBasemapBtn)
+  {
+    connect(m_importBasemapBtn, &QPushButton::clicked, this, &MapPreparationWidget::onImportBasemapFiles);
+  }
+  if (m_basemapList)
+  {
+    m_basemapList->installEventFilter(this);
+    m_basemapList->viewport()->installEventFilter(this);
+    m_basemapList->setAcceptDrops(true);
+    m_basemapList->viewport()->setAcceptDrops(true);
+  }
   connect(m_kmlCopyBtn, &QPushButton::clicked, this, &MapPreparationWidget::copyKmlRing);
   connect(m_kmlApplyBtn, &QPushButton::clicked, this, &MapPreparationWidget::applyKmlRing);
   updateProjectionLabel();
@@ -192,6 +209,7 @@ void MapPreparationWidget::wireUiPointers()
   m_map = ui->mapWidget;
   m_basemapList = ui->basemapList;
   m_basemapList->setContextMenuPolicy(Qt::CustomContextMenu);
+  m_importBasemapBtn = ui->importBasemapBtn;
   m_downloadSourceLabel = ui->downloadSourceLabel;
   m_zoomCombo = ui->zoomCombo;
   m_projectionCombo = ui->projectionCombo;
@@ -303,6 +321,11 @@ void MapPreparationWidget::populateStaticCombos()
   m_formatCombo->setCurrentIndex(fmtIdx >= 0 ? fmtIdx : 0);
 }
 
+QIcon MapPreparationWidget::fileBasemapIcon() const
+{
+  return style()->standardIcon(QStyle::SP_FileIcon);
+}
+
 void MapPreparationWidget::populateBasemapList()
 {
   m_updatingBasemapList = true;
@@ -311,10 +334,23 @@ void MapPreparationWidget::populateBasemapList()
   {
     auto *item = new QListWidgetItem(Basemap::displayName(layer.id), m_basemapList);
     item->setData(Qt::UserRole, layer.id);
+    if (Basemap::isFileLayer(layer.id))
+    {
+      const QString path = !layer.filePath.isEmpty() ? layer.filePath : Basemap::filePathFromId(layer.id);
+      item->setData(Qt::UserRole + 1, path);
+      item->setIcon(fileBasemapIcon());
+    }
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable
                    | Qt::ItemIsDragEnabled);
     item->setCheckState(layer.visible ? Qt::Checked : Qt::Unchecked);
-    if (!Basemap::canFetchTiles(layer.id))
+    if (Basemap::isFileLayer(layer.id))
+    {
+      const QString path = item->data(Qt::UserRole + 1).toString();
+      item->setToolTip(tr("Local file\n%1\nOpacity %2% — right-click for info / opacity / remove")
+                         .arg(QDir::toNativeSeparators(path))
+                         .arg(qRound(layer.opacity * 100.0)));
+    }
+    else if (!Basemap::canFetchTiles(layer.id))
     {
       item->setToolTip(tr("%1\n\nStub layer — no free XYZ tiles yet. Right-click for details.")
                          .arg(Basemap::displayName(layer.id)));
@@ -334,16 +370,16 @@ void MapPreparationWidget::applyBasemapListToMap()
   QVector<BasemapLayer> layers;
   layers.reserve(m_basemapList->count());
   const QVector<BasemapLayer> current = m_map->layers();
-  auto opacityFor = [&](const QString &id) -> qreal
+  auto findCurrent = [&](const QString &id) -> BasemapLayer
   {
     for (const BasemapLayer &layer : current)
     {
       if (layer.id == id)
       {
-        return layer.opacity;
+        return layer;
       }
     }
-    return 1.0;
+    return BasemapLayer{};
   };
   for (int i = 0; i < m_basemapList->count(); ++i)
   {
@@ -351,7 +387,16 @@ void MapPreparationWidget::applyBasemapListToMap()
     BasemapLayer layer;
     layer.id = item->data(Qt::UserRole).toString();
     layer.visible = (item->checkState() == Qt::Checked);
-    layer.opacity = opacityFor(layer.id);
+    const BasemapLayer prev = findCurrent(layer.id);
+    layer.opacity = prev.id == layer.id ? prev.opacity : 1.0;
+    if (Basemap::isFileLayer(layer.id))
+    {
+      layer.filePath = item->data(Qt::UserRole + 1).toString();
+      if (layer.filePath.isEmpty())
+      {
+        layer.filePath = prev.filePath.isEmpty() ? Basemap::filePathFromId(layer.id) : prev.filePath;
+      }
+    }
     layers.push_back(layer);
   }
   m_map->setLayers(layers);
@@ -410,6 +455,140 @@ void MapPreparationWidget::onBasemapRowsMoved()
   applyBasemapListToMap();
 }
 
+void MapPreparationWidget::onImportBasemapFiles()
+{
+  const QString startDir = m_mptPath.isEmpty()
+                             ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                             : QFileInfo(m_mptPath).absolutePath();
+  const QStringList paths = QFileDialog::getOpenFileNames(
+    this,
+    tr("Import basemap file"),
+    startDir,
+    MapPreparationCore::LocalRaster::supportedNameFilters().join(QStringLiteral(";;")));
+  if (paths.isEmpty())
+  {
+    return;
+  }
+  importBasemapPaths(paths);
+}
+
+bool MapPreparationWidget::importBasemapPaths(const QStringList &paths)
+{
+  if (!m_map || paths.isEmpty())
+  {
+    return false;
+  }
+  QVector<BasemapLayer> layers = m_map->layers();
+  int added = 0;
+  QStringList skipped;
+  for (const QString &raw : paths)
+  {
+    const QFileInfo fi(raw);
+    if (!fi.exists() || !fi.isFile())
+    {
+      skipped << raw;
+      continue;
+    }
+    if (!MapPreparationCore::LocalRaster::isSupportedFileName(fi.fileName()))
+    {
+      skipped << fi.fileName();
+      continue;
+    }
+    const QString id = Basemap::fileLayerId(fi.absoluteFilePath());
+    bool exists = false;
+    for (const BasemapLayer &layer : layers)
+    {
+      if (layer.id == id)
+      {
+        exists = true;
+        break;
+      }
+    }
+    if (exists)
+    {
+      skipped << fi.fileName() + tr(" (already in list)");
+      continue;
+    }
+    BasemapLayer layer;
+    layer.id = id;
+    layer.filePath = fi.absoluteFilePath();
+    layer.visible = true;
+    layer.opacity = 1.0;
+    // Insert at top so it becomes the uppermost layer.
+    layers.prepend(layer);
+    ++added;
+
+    // Zoom to georeferenced extent when available.
+    const MapPreparationCore::LocalRasterInfo info =
+      MapPreparationCore::LocalRaster::probe(layer.filePath);
+    if (info.hasWgs84Bounds && m_map)
+    {
+      m_map->fitLonLatRect(info.wgs84Bounds);
+    }
+  }
+  if (added > 0)
+  {
+    m_map->setLayers(layers);
+    if (m_utmMap)
+    {
+      m_utmMap->setLayers(layers);
+    }
+    populateBasemapList();
+    scheduleProjectSave();
+    m_statusLabel->setText(tr("Imported %1 local basemap file(s).").arg(added));
+  }
+  if (!skipped.isEmpty() && added == 0)
+  {
+    QMessageBox::warning(this,
+                         tr("Import basemap"),
+                         tr("No files imported:\n%1").arg(skipped.join(QLatin1Char('\n'))));
+  }
+  return added > 0;
+}
+
+void MapPreparationWidget::removeBasemapItem(QListWidgetItem *item)
+{
+  if (!item || !m_map)
+  {
+    return;
+  }
+  const QString id = item->data(Qt::UserRole).toString();
+  if (!Basemap::isFileLayer(id))
+  {
+    return;
+  }
+  QVector<BasemapLayer> layers = m_map->layers();
+  for (int i = 0; i < layers.size(); ++i)
+  {
+    if (layers.at(i).id == id)
+    {
+      layers.removeAt(i);
+      break;
+    }
+  }
+  if (layers.isEmpty())
+  {
+    return;
+  }
+  bool any = false;
+  for (const BasemapLayer &layer : layers)
+  {
+    any = any || layer.visible;
+  }
+  if (!any)
+  {
+    layers[0].visible = true;
+  }
+  m_map->setLayers(layers);
+  if (m_utmMap)
+  {
+    m_utmMap->setLayers(layers);
+  }
+  populateBasemapList();
+  scheduleProjectSave();
+  m_statusLabel->setText(tr("Removed local basemap %1.").arg(Basemap::displayName(id)));
+}
+
 void MapPreparationWidget::onBasemapContextMenu(const QPoint &pos)
 {
   QListWidgetItem *item = m_basemapList->itemAt(pos);
@@ -421,10 +600,34 @@ void MapPreparationWidget::onBasemapContextMenu(const QPoint &pos)
   QMenu menu(this);
   QAction *infoAct = menu.addAction(tr("Show basemap info…"));
   QAction *opacityAct = menu.addAction(tr("Set opacity…"));
+  QAction *removeAct = nullptr;
+  if (Basemap::isFileLayer(id))
+  {
+    menu.addSeparator();
+    removeAct = menu.addAction(tr("Remove file basemap"));
+  }
   QAction *chosen = menu.exec(m_basemapList->mapToGlobal(pos));
   if (chosen == infoAct)
   {
-    QMessageBox::information(this, Basemap::displayName(id), Basemap::infoBlock(id));
+    if (Basemap::isFileLayer(id))
+    {
+      const QString path = item->data(Qt::UserRole + 1).toString().isEmpty()
+                             ? Basemap::filePathFromId(id)
+                             : item->data(Qt::UserRole + 1).toString();
+      const MapPreparationCore::LocalRasterInfo info =
+        MapPreparationCore::LocalRaster::probe(path);
+      QMessageBox::information(this,
+                               Basemap::displayName(id),
+                               MapPreparationCore::LocalRaster::infoBlock(info));
+    }
+    else
+    {
+      QMessageBox::information(this, Basemap::displayName(id), Basemap::infoBlock(id));
+    }
+  }
+  else if (chosen == removeAct)
+  {
+    removeBasemapItem(item);
   }
   else if (chosen == opacityAct)
   {
@@ -1085,10 +1288,23 @@ void MapPreparationWidget::applyProjectState(const ProjectState &state)
         {
           continue;
         }
+        if (Basemap::isFileLayer(pl.id))
+        {
+          const QString path = !pl.filePath.isEmpty() ? pl.filePath : Basemap::filePathFromId(pl.id);
+          if (!QFileInfo::exists(path))
+          {
+            continue; // skip missing files silently; user can re-import
+          }
+        }
         BasemapLayer layer;
         layer.id = pl.id;
         layer.visible = pl.visible;
         layer.opacity = pl.opacity;
+        layer.filePath = pl.filePath;
+        if (Basemap::isFileLayer(layer.id) && layer.filePath.isEmpty())
+        {
+          layer.filePath = Basemap::filePathFromId(layer.id);
+        }
         layers.push_back(layer);
       }
     }
@@ -1201,6 +1417,11 @@ ProjectState MapPreparationWidget::captureProjectState() const
       pl.id = layer.id;
       pl.visible = layer.visible;
       pl.opacity = layer.opacity;
+      pl.filePath = layer.filePath;
+      if (pl.filePath.isEmpty() && Basemap::isFileLayer(pl.id))
+      {
+        pl.filePath = Basemap::filePathFromId(pl.id);
+      }
       s.layers.push_back(pl);
     }
   }
@@ -1359,6 +1580,58 @@ void MapPreparationWidget::updateWindowTitle()
   }
 }
 
+bool MapPreparationWidget::eventFilter(QObject *watched, QEvent *event)
+{
+  if (m_basemapList
+      && (watched == m_basemapList || watched == m_basemapList->viewport()))
+  {
+    if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove)
+    {
+      auto *de = static_cast<QDragEnterEvent *>(event);
+      if (de->mimeData() && de->mimeData()->hasUrls())
+      {
+        bool any = false;
+        for (const QUrl &url : de->mimeData()->urls())
+        {
+          if (url.isLocalFile()
+              && MapPreparationCore::LocalRaster::isSupportedFileName(url.toLocalFile()))
+          {
+            any = true;
+            break;
+          }
+        }
+        if (any)
+        {
+          de->acceptProposedAction();
+          return true;
+        }
+      }
+    }
+    else if (event->type() == QEvent::Drop)
+    {
+      auto *de = static_cast<QDropEvent *>(event);
+      if (de->mimeData() && de->mimeData()->hasUrls())
+      {
+        QStringList paths;
+        for (const QUrl &url : de->mimeData()->urls())
+        {
+          if (url.isLocalFile())
+          {
+            paths << url.toLocalFile();
+          }
+        }
+        if (!paths.isEmpty())
+        {
+          importBasemapPaths(paths);
+          de->acceptProposedAction();
+          return true;
+        }
+      }
+    }
+  }
+  return QMainWindow::eventFilter(watched, event);
+}
+
 void MapPreparationWidget::closeEvent(QCloseEvent *event)
 {
   saveProjectNow();
@@ -1503,6 +1776,9 @@ void MapPreparationWidget::downloadSelection()
     ExportLayersDialog::LayerRow row;
     row.basemapId = layer.id;
     row.displayName = Basemap::displayName(layer.id);
+    row.filePath = layer.filePath.isEmpty() && Basemap::isFileLayer(layer.id)
+                     ? Basemap::filePathFromId(layer.id)
+                     : layer.filePath;
     params.layers.push_back(row);
   }
   if (params.layers.isEmpty())

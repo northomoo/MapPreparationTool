@@ -39,7 +39,7 @@
          <widget class="QLabel" name="basemapListHint">
           <property name="wordWrap"><bool>true</bool></property>
           <property name="styleSheet"><string>color:#555; font-size:11px;</string></property>
-          <property name="text"><string>Global layer list (shared by tabs). Check = visible. Top = download source. Drag to reorder. Right-click for info &amp; opacity.</string></property>
+          <property name="text"><string>Global layer list (shared by tabs). Check = visible. Top = download source. Drag to reorder. Drop or Import file… for local GeoTIFF/images. Right-click for info &amp; opacity.</string></property>
          </widget>
         </item>
         <item>
@@ -48,7 +48,18 @@
           <property name="defaultDropAction"><enum>Qt::MoveAction</enum></property>
           <property name="alternatingRowColors"><bool>true</bool></property>
           <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
+          <property name="acceptDrops"><bool>true</bool></property>
          </widget>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="basemapImportLayout">
+          <item>
+           <widget class="QPushButton" name="importBasemapBtn">
+            <property name="text"><string>Import file…</string></property>
+            <property name="toolTip"><string>Add a local GeoTIFF or image as a basemap layer</string></property>
+           </widget>
+          </item>
+         </layout>
         </item>
        </layout>
       </widget>

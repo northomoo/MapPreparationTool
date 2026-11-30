@@ -1,6 +1,7 @@
 #include <MapPreparationUi/MapWidget.h>
 #include <MapPreparationCore/Basemap.h>
 #include <MapPreparationCore/GeoCoords.h>
+#include <MapPreparationCore/LocalRaster.h>
 #include <MapPreparationCore/TileMath.h>
 
 #include <QEvent>
@@ -145,9 +146,18 @@ void MapWidget::setLayers(const QVector<BasemapLayer> &layers)
 {
   m_layers = layers;
   bool anyVisible = false;
+  QSet<QString> keepFileIds;
   for (BasemapLayer &layer : m_layers)
   {
     layer.opacity = qBound(0.0, layer.opacity, 1.0);
+    if (Basemap::isFileLayer(layer.id) && layer.filePath.isEmpty())
+    {
+      layer.filePath = Basemap::filePathFromId(layer.id);
+    }
+    if (Basemap::isFileLayer(layer.id))
+    {
+      keepFileIds.insert(layer.id);
+    }
     if (layer.visible)
     {
       anyVisible = true;
@@ -156,6 +166,18 @@ void MapWidget::setLayers(const QVector<BasemapLayer> &layers)
   if (!anyVisible && !m_layers.isEmpty())
   {
     m_layers[0].visible = true;
+  }
+  // Drop caches for removed file layers.
+  for (auto it = m_fileCache.begin(); it != m_fileCache.end(); )
+  {
+    if (!keepFileIds.contains(it.key()))
+    {
+      it = m_fileCache.erase(it);
+    }
+    else
+    {
+      ++it;
+    }
   }
   const int zMin = basemapMinZoom();
   const int zMax = basemapMaxZoom();
@@ -1056,6 +1078,52 @@ void MapWidget::requestVisibleTiles()
   }
 }
 
+void MapWidget::ensureFileLayerCache(const BasemapLayer &layer) const
+{
+  if (!Basemap::isFileLayer(layer.id))
+  {
+    return;
+  }
+  FileLayerCache &cache = m_fileCache[layer.id];
+  const QString path = !layer.filePath.isEmpty() ? layer.filePath : Basemap::filePathFromId(layer.id);
+  if (cache.attempted && cache.path == path)
+  {
+    return;
+  }
+  cache = FileLayerCache{};
+  cache.path = path;
+  cache.attempted = true;
+  const MapPreparationCore::LocalRasterInfo info = MapPreparationCore::LocalRaster::probe(path);
+  if (info.hasWgs84Bounds)
+  {
+    cache.wgs84Bounds = info.wgs84Bounds;
+    cache.hasBounds = true;
+  }
+  QString err;
+  cache.image = MapPreparationCore::LocalRaster::loadDisplayImage(path, 4096, &err);
+}
+
+void MapWidget::drawFileLayer(QPainter &p, const BasemapLayer &layer) const
+{
+  ensureFileLayerCache(layer);
+  const FileLayerCache cache = m_fileCache.value(layer.id);
+  if (cache.image.isNull() || !cache.hasBounds)
+  {
+    return;
+  }
+  const QRectF r = cache.wgs84Bounds;
+  const QPointF topLeftWorld = TileMath::lonLatToWorld(r.left(), r.top(), m_zoom);
+  const QPointF bottomRightWorld = TileMath::lonLatToWorld(r.right(), r.bottom(), m_zoom);
+  const QPointF topLeftScreen = worldToScreen(topLeftWorld);
+  const QPointF bottomRightScreen = worldToScreen(bottomRightWorld);
+  const QRectF target(topLeftScreen, bottomRightScreen);
+  if (!target.isValid() || target.width() < 1.0 || target.height() < 1.0)
+  {
+    return;
+  }
+  p.drawImage(target, cache.image);
+}
+
 void MapWidget::drawBasemapLayers(QPainter &p) const
 {
   const int n = 1 << m_zoom;
@@ -1080,6 +1148,12 @@ void MapWidget::drawBasemapLayers(QPainter &p) const
     }
     p.save();
     p.setOpacity(layer.opacity);
+    if (Basemap::isFileLayer(layer.id))
+    {
+      drawFileLayer(p, layer);
+      p.restore();
+      continue;
+    }
     for (int x = x0; x <= x1; ++x)
     {
       for (int y = y0; y <= y1; ++y)

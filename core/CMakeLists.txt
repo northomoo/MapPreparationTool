@@ -4,6 +4,7 @@ add_library(MapPreparationCore STATIC
   src/SmokeExport.cpp
   src/UtmBasemapEngine.cpp
   src/GdalTools.cpp
+  src/LocalRaster.cpp
   src/ProjectFile.cpp
   include/MapPreparationCore/Basemap.h
   include/MapPreparationCore/GeoCoords.h
@@ -11,6 +12,7 @@ add_library(MapPreparationCore STATIC
   include/MapPreparationCore/TileMath.h
   include/MapPreparationCore/GeoTiffExporter.h
   include/MapPreparationCore/GdalTools.h
+  include/MapPreparationCore/LocalRaster.h
   include/MapPreparationCore/OpenSslPreload.h
   include/MapPreparationCore/ProjectFile.h
   include/MapPreparationCore/SmokeExport.h
